@@ -24,3 +24,7 @@ next wave early, Esc pause.
 The map is only ever read from `condo.glb`. Collision, zombie pathfinding, spawn points and the
 minimap are computed from its triangles when the game loads, so a new export of the model
 works without changes as long as it keeps the same position and scale.
+
+Prompt inicial: 
+
+Create a low-poly zombie 3d game using three.js. The game is called "Resi Game". It will be possible to alternate between first and third person view. The zombie game will be based on waves. Create three types of zombies, with different appearances and attacks. The player's weapown can be these: pistol, shotgun and submachine gun. Most important: do not generate scenario or map, use as reference the existing 3D Model of Residencial's file: @condo.glb
