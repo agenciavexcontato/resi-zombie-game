@@ -1,0 +1,162 @@
+// Every sound is synthesised, so the game ships with no audio files.
+export class Audio {
+  constructor() { this.ctx = null; this.volume = 0.7; this.last = {}; }
+
+  unlock() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = (this.ctx = new Ctx());
+    this.master = ctx.createGain();
+    this.master.gain.value = this.volume;
+    const comp = ctx.createDynamicsCompressor();
+    this.master.connect(comp).connect(ctx.destination);
+    const len = ctx.sampleRate * 2;
+    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.#ambience();
+  }
+
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
+  setListener(pos, yaw) { this.lx = pos.x; this.lz = pos.z; this.yaw = yaw; }
+  pause(p) { if (this.ctx) p ? this.ctx.suspend() : this.ctx.resume(); }
+
+  #ambience() {
+    const { ctx } = this;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260;
+    const g = ctx.createGain(); g.gain.value = 0.05;
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    lfo.frequency.value = 0.09; lg.gain.value = 130;
+    lfo.connect(lg).connect(f.frequency);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(); lfo.start();
+    for (const [hz, v] of [[41, 0.05], [61.7, 0.022]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.type = 'triangle'; o.frequency.value = hz; og.gain.value = v;
+      o.connect(og).connect(this.master); o.start();
+    }
+  }
+
+  /** Output node with distance attenuation and stereo placement. */
+  #out(pos, vol, reach = 30) {
+    const { ctx } = this;
+    const g = ctx.createGain();
+    if (!pos) { g.gain.value = vol; g.connect(this.master); return g; }
+    const dx = pos.x - this.lx, dz = pos.z - this.lz, d = Math.hypot(dx, dz);
+    g.gain.value = vol * Math.max(0, 1 - d / reach) ** 1.6;
+    const p = ctx.createStereoPanner();
+    // Listener's right-hand side is (cos yaw, -sin yaw).
+    p.pan.value = d < 0.5 ? 0 : Math.max(-0.85, Math.min(0.85, (dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / d));
+    g.connect(p).connect(this.master);
+    return g;
+  }
+
+  #hiss(out, { t = 0, dur = 0.2, vol = 1, type = 'lowpass', from = 4000, to = 300, q = 0.7 }) {
+    const { ctx } = this, now = ctx.currentTime + t;
+    const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(from, now); f.frequency.exponentialRampToValueAtTime(to, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    s.connect(f).connect(g).connect(out);
+    s.start(now, Math.random()); s.stop(now + dur + 0.02);
+  }
+
+  #tone(out, { t = 0, dur = 0.2, vol = 1, type = 'sine', from = 200, to = 60, attack = 0.003 }) {
+    const { ctx } = this, now = ctx.currentTime + t;
+    const o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(from, now); o.frequency.exponentialRampToValueAtTime(to, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g).connect(out);
+    o.start(now); o.stop(now + dur + 0.02);
+    return o;
+  }
+
+  #ready(key, gap = 0) {
+    if (!this.ctx || this.ctx.state !== 'running') return false;
+    if (gap && this.ctx.currentTime - (this.last[key] ?? -9) < gap) return false;
+    this.last[key] = this.ctx.currentTime;
+    return true;
+  }
+
+  shot(kind) {
+    if (!this.#ready('shot')) return;
+    const o = this.#out(null, { pistol: 0.5, shotgun: 0.8, smg: 0.36 }[kind]);
+    const k = { pistol: [0.16, 5200, 190], shotgun: [0.38, 3400, 120], smg: [0.1, 6200, 230] }[kind];
+    this.#hiss(o, { dur: k[0], vol: 1, from: k[1], to: 260 });
+    this.#hiss(o, { dur: k[0] * 3.2, vol: 0.16, from: 900, to: 120 }); // echo off the buildings
+    this.#tone(o, { dur: k[0] * 0.8, vol: 0.9, from: k[2], to: 42 });
+    if (kind === 'shotgun') { this.click(0.36, 1400); this.click(0.52, 1900); }
+  }
+  click(t = 0, hz = 2200, vol = 0.16) {
+    if (!this.ctx) return;
+    this.#hiss(this.#out(null, vol), { t, dur: 0.05, type: 'bandpass', from: hz, to: hz * 0.6, q: 3 });
+  }
+  reload(kind) {
+    if (!this.#ready('reload')) return;
+    if (kind === 'shotgun') this.click(0, 1500, 0.2);
+    else { this.click(0.1, 1200, 0.2); this.click(kind === 'smg' ? 1.0 : 0.65, 1700, 0.2); this.click(kind === 'smg' ? 1.5 : 0.95, 2500, 0.22); }
+  }
+  hit(head) {
+    if (!this.#ready('hit', 0.03)) return;
+    const o = this.#out(null, head ? 0.25 : 0.14);
+    this.#hiss(o, { dur: 0.07, from: 1800, to: 300 });
+    if (head) this.#tone(o, { dur: 0.09, type: 'triangle', from: 1500, to: 900, vol: 0.6 });
+  }
+  step(run) {
+    if (!this.#ready('step', 0.12)) return;
+    this.#hiss(this.#out(null, run ? 0.075 : 0.045), { dur: 0.09, from: 900 + Math.random() * 400, to: 180 });
+  }
+  hurt() {
+    if (!this.#ready('hurt', 0.2)) return;
+    const o = this.#out(null, 0.4);
+    this.#tone(o, { dur: 0.24, type: 'sawtooth', from: 210, to: 95, vol: 0.4 });
+    this.#hiss(o, { dur: 0.16, from: 1200, to: 200, vol: 0.7 });
+  }
+  groan(type, pos, dying = false) {
+    if (!this.#ready('groan', dying ? 0.05 : 0.35)) return;
+    const { ctx } = this;
+    const base = { walker: 95, runner: 210, bloater: 52 }[type] * (0.85 + Math.random() * 0.3);
+    const dur = dying ? 0.6 : 0.9 + Math.random() * 0.6;
+    const out = this.#out(pos, type === 'bloater' ? 0.65 : 0.4);
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = type === 'runner' ? 1100 : 480; f1.Q.value = 2.2;
+    f1.connect(out);
+    for (const det of [1, 1.017]) {
+      const o = this.#tone(f1, { dur, type: 'sawtooth', from: base * det * (dying ? 1.5 : 1), to: base * det * 0.62, vol: 0.5, attack: dying ? 0.02 : 0.18 });
+      const wob = ctx.createOscillator(), wg = ctx.createGain();
+      wob.frequency.value = 17 + Math.random() * 12; wg.gain.value = base * 0.13;
+      wob.connect(wg).connect(o.frequency); wob.start(); wob.stop(ctx.currentTime + dur);
+    }
+  }
+  shriek(pos) {
+    if (!this.#ready('shriek', 0.15)) return;
+    const o = this.#out(pos, 0.3);
+    this.#tone(o, { dur: 0.45, type: 'sawtooth', from: 1300, to: 420, vol: 0.4, attack: 0.03 });
+    this.#hiss(o, { dur: 0.4, type: 'bandpass', from: 3200, to: 1200, q: 2, vol: 0.8 });
+  }
+  swipe(pos) { if (this.#ready('swipe', 0.08)) this.#hiss(this.#out(pos, 0.3, 14), { dur: 0.16, type: 'bandpass', from: 900, to: 2600, q: 1.2 }); }
+  spit(pos) {
+    if (!this.#ready('spit')) return;
+    const o = this.#out(pos, 0.6);
+    this.#hiss(o, { dur: 0.35, type: 'bandpass', from: 500, to: 1600, q: 2 });
+    this.#tone(o, { dur: 0.35, type: 'sawtooth', from: 85, to: 45, vol: 0.4 });
+  }
+  splash(pos) { if (this.#ready('splash', 0.05)) this.#hiss(this.#out(pos, 0.5), { dur: 0.6, from: 2600, to: 350 }); }
+  slam(pos) {
+    if (!this.#ready('slam')) return;
+    const o = this.#out(pos, 1);
+    this.#tone(o, { dur: 0.6, from: 110, to: 26 });
+    this.#hiss(o, { dur: 0.5, from: 1200, to: 90, vol: 0.8 });
+  }
+  pickup() { if (this.#ready('pickup')) [520, 780].forEach((hz, i) => this.#tone(this.#out(null, 0.12), { t: i * 0.08, dur: 0.16, type: 'triangle', from: hz, to: hz })); }
+  wave(start) {
+    if (!this.#ready('wave')) return;
+    const o = this.#out(null, 0.3);
+    (start ? [98, 98, 73.4] : [196, 247, 294]).forEach((hz, i) => this.#tone(o, { t: i * (start ? 0.28 : 0.14), dur: start ? 0.7 : 0.5, type: start ? 'sawtooth' : 'triangle', from: hz, to: hz * 0.98, vol: 0.4, attack: 0.02 }));
+  }
+}
