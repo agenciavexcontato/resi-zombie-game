@@ -63,6 +63,8 @@ export function poseZombie(rig, z, time) {
       const s = Math.sin(clamp(t / 0.5, 0, 1) * Math.PI);
       r.armR.rotation.x = -2.2 * s; r.armL.rotation.x = -1.2 * s; r.torso.rotation.y = 0.7 * s;
     }
+  } else if (z.type === 'flyer') {
+    poseFlyer(r, z, sw, cw, amt);
   } else {
     legs(0.35, 0.45);
     r.hips.position.y -= Math.abs(cw) * 0.03 * amt;
@@ -91,7 +93,8 @@ export function poseZombie(rig, z, time) {
   if (z.state === 'spawn') { // claws its way out of the ground
     const k = clamp(t / 1.05, 0, 1), e = 1 - (1 - k) ** 2;
     root.position.y -= (1 - e) * 1.9 * r.root.scale.x;
-    r.armL.rotation.x = lerp(-2.9, r.armL.rotation.x, e); r.armR.rotation.x = lerp(-2.7, r.armR.rotation.x, e);
+    if (z.type === 'flyer') { r.armL.rotation.z *= e; r.armR.rotation.z *= e; } // wings unfold as it gets up
+    else { r.armL.rotation.x = lerp(-2.9, r.armL.rotation.x, e); r.armR.rotation.x = lerp(-2.7, r.armR.rotation.x, e); }
   } else if (z.state === 'dead') {
     const k = clamp(t / 0.55, 0, 1), e = k * k;
     root.rotation.x = z.fall * e * 1.5;
@@ -99,7 +102,37 @@ export function poseZombie(rig, z, time) {
     r.armL.rotation.set(-0.6 * e, 0, 0.9 * e); r.armR.rotation.set(-1.4 * e, 0, -0.7 * e);
     r.legL.rotation.set(-0.3 * e, 0, 0.2 * e); r.legR.rotation.set(0.15 * e, 0, -0.15 * e);
     r.shinL.rotation.x = 0.6 * e;
+    if (z.type === 'flyer') { // wings give way at once and end up spread on the ground
+      r.hips.rotation.x *= 1 - e; r.torso.rotation.x *= 1 - e; r.head.rotation.x *= 1 - e;
+      const flail = Math.sin(t * 26) * 0.35 * (1 - e);
+      r.armL.rotation.set(0, 0, lerp(2.4, 1.35, e) + flail); r.armR.rotation.set(0, 0, -lerp(2.4, 1.6, e) + flail);
+      r.foreL.rotation.set(0, 0, -0.5); r.foreR.rotation.set(0, 0, 0.2);
+    }
   }
+}
+
+/** The arms are wings: rotation.z spreads and beats them, rotation.x twists them. */
+function poseFlyer(r, z, sw, cw, amt) {
+  const { t } = z;
+  let pitch = 0.4 + 0.3 * amt, spread = 1.55 + sw * 0.75, fold = -0.35 + cw * 0.45, legs = 0.15 + sw * 0.08, shins = 0.7;
+  if (z.state === 'poise') {
+    const k = clamp(t / 0.3, 0, 1);
+    pitch = lerp(pitch, 0.05, k); spread = lerp(spread, 2.45 + Math.sin(t * 40) * 0.05, k); fold = lerp(fold, 0.1, k);
+    legs = lerp(legs, -1.1, k); shins = lerp(shins, 1.5, k);
+  } else if (z.state === 'swoop') {
+    const k = clamp(t / 0.15, 0, 1);
+    pitch = lerp(0.05, 0.85, k); spread = lerp(2.45, 1.95, k); fold = lerp(0.1, -0.75, k);
+    legs = lerp(-1.1, -1.75, k); shins = lerp(1.5, 0.45, k); // talons first
+  }
+  r.hips.position.y = r.dims.hip - sw * 0.07;
+  r.hips.rotation.x = pitch;
+  r.torso.rotation.set(0.1, 0, 0);
+  r.head.rotation.set(-pitch * 0.75, 0, Math.sin(z.phase * 0.5) * 0.12);
+  const twist = -pitch - 0.35;
+  r.armL.rotation.set(twist, 0, spread); r.armR.rotation.set(twist, 0, -spread);
+  r.foreL.rotation.set(0, 0, fold); r.foreR.rotation.set(0, 0, -fold);
+  r.legL.rotation.set(legs, 0, 0.1); r.legR.rotation.set(legs + 0.15, 0, -0.1);
+  r.shinL.rotation.x = shins; r.shinR.rotation.x = shins * 0.8;
 }
 
 /** Nearest hit of a ray on an already posed zombie: { id, dist, head }, or null. */
@@ -122,8 +155,11 @@ export function hitTestRig(rig, z, origin, dir, far) {
   const h0 = b.clone().add(up);
   const head = capsule(h0, h0.clone().add(up.multiplyScalar(0.5)), def.headR * s);
   rig.hips.getWorldPosition(a);
-  const feet = _feet.copy(z.pos);
-  const body = Math.min(capsule(a, b.clone(), def.bodyR * s), capsule(feet, a, def.bodyR * 0.8 * s));
+  const feet = def.flies ? rig.shinL.getWorldPosition(_feet) : _feet.copy(z.pos);
+  let body = Math.min(capsule(a, b.clone(), def.bodyR * s), capsule(feet, a, def.bodyR * 0.8 * s));
+  if (def.flies) for (const [arm, fore] of [[rig.armL, rig.foreL], [rig.armR, rig.foreR]]) { // the inner half of each wing counts too
+    body = Math.min(body, capsule(arm.getWorldPosition(a), fore.getWorldPosition(_feet), 0.14 * s));
+  }
   const dist = Math.min(head, body);
   if (dist > far || dist === Infinity) return null;
   return { id: z.id, dist, head: head <= body + 0.08 };

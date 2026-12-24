@@ -10,7 +10,11 @@ import { angleTo, clamp, lerp, rand, xyz } from './util.js';
 //   emit(event)                         tells whoever draws the game what just happened
 
 const GRAVITY = 16;
-const a = new THREE.Vector3(), b = new THREE.Vector3(), move = new THREE.Vector3();
+const HOVER = 3.5, RING = 7;          // harpy: height above the player, and distance it circles at
+const LOW = 0.6;                      // harpy: height above the ground on the way to a player it cannot see
+const CHEST = 0.9, WINGROOM = 0.55;   // harpy: middle of the body, and how close to a wall that may get
+const DOWN = new THREE.Vector3(0, -1, 0);
+const a = new THREE.Vector3(), b = new THREE.Vector3(), move = new THREE.Vector3(), step = new THREE.Vector3();
 const turn = (from, to, max) => from + clamp(angleTo(from, to), -max, max);
 const flat = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 
@@ -39,6 +43,8 @@ class Zombie {
     this.stuck = 0;
     this.fall = 1;
     this.climb = false;
+    this.side = id & 1 ? 1 : -1; // which way round a harpy circles
+    this.sideT = 0;
     this.mark = this.pos.clone();
     this.set('spawn');
     host.emit({ e: 'spawn', p: xyz(this.pos) });
@@ -74,6 +80,11 @@ class Zombie {
   die(dir) {
     headPosition(this, this.host.time, a);
     this.set('dead');
+    if (this.def.flies) { // it drops onto whatever is below, which can be a roof
+      this.vel.set(0, 0, 0);
+      const below = this.host.world.raycast(b.copy(this.pos).setY(this.pos.y + CHEST), DOWN, 60);
+      this.floor = Math.max(this.host.world.nav.heightAt(this.pos.x, this.pos.z), below ? below.point.y : -Infinity);
+    }
     this.fall = Math.sign(Math.sin(this.yaw) * dir.x + Math.cos(this.yaw) * dir.z) || 1; // shot from behind: falls forward
     this.host.emit({ e: 'die', z: this.id, k: this.type, p: xyz(this.pos), at: xyz(a) });
     if (this.type === 'bloater') this.host.acid.puddle(this.pos.x, this.pos.z, 1.7, 4);
@@ -84,6 +95,12 @@ class Zombie {
     const nav = world.nav;
     this.t += dt;
 
+    if (this.state === 'dead' && this.def.flies) {
+      this.vel.y -= GRAVITY * dt;
+      this.pos.y = Math.max(this.floor, this.pos.y + this.vel.y * dt);
+      if (this.t > 3) this.floor -= dt * 0.5;
+      return this.t < 5;
+    }
     if (this.state === 'dead') {
       this.pos.y = lerp(this.pos.y, nav.heightAt(this.pos.x, this.pos.z), Math.min(1, dt * 10)) - (this.t > 3 ? dt * 0.5 : 0);
       return this.t < 5;
@@ -119,6 +136,7 @@ class Zombie {
       case 'chase': {
         const next = player.alive && this.chooseAttack(dist, dy);
         if (next) { this.set(next); break; }
+        if (this.def.flies) { this.circle(dt, dx, dz, dist, slowest); this.unstick(dt, dist); break; }
         if (dist < 1.6 && this.los && Math.abs(dy) < 1.2) this.dir.set(dx / dist, 0, dz / dist);
         else if (!nav.steer(this.pos.x, this.pos.z, this.dir)) this.dir.set(dx / (dist || 1), 0, dz / (dist || 1)).multiplyScalar(dist > 1 ? 1 : 0);
         const reach = this.def.radius + 0.75;
@@ -186,6 +204,31 @@ class Zombie {
         if (this.t > 1.5) { this.cooldown = rand(2.4, 3.8); this.set('chase'); }
         break;
 
+      case 'poise': // harpy: hangs in the air with raised wings, then commits to a swoop
+        this.yaw = turn(this.yaw, toPlayer, dt * 9);
+        if (!this.hitDone) { this.hitDone = true; host.emit({ e: 'shriek', p: xyz(this.pos) }); }
+        if (this.t > 0.6) {
+          const T = clamp(dist / 12, 0.45, 1), h = this.pos.y - player.pos.y - 0.25;
+          const tx = dx + player.vel.x * T * 0.5, tz = dz + player.vel.z * T * 0.5;
+          // Lowest exactly where the player should be after T seconds, then up again.
+          this.vel.set(tx / T, (-2 * h) / T, tz / T);
+          this.pull = (2 * h) / (T * T);
+          this.swoopT = T * 1.55;
+          this.yaw = Math.atan2(tx, tz);
+          host.emit({ e: 'swipe', p: xyz(this.pos) });
+          this.set('swoop');
+        }
+        break;
+
+      case 'swoop': {
+        this.vel.y += this.pull * dt;
+        const free = this.glide(a.copy(this.vel), dt);
+        const caught = !this.hitDone && players.find((p) => p.alive && flat(p.pos, this.pos) < 1.15 && Math.abs(p.pos.y - this.pos.y) < 1.5);
+        if (caught) { this.hitDone = true; caught.damage(15, this.pos, 5); }
+        if (!free || this.t > this.swoopT) { this.cooldown = rand(2.2, 3.6); this.set('chase'); }
+        break;
+      }
+
       case 'slam': // bloater: shock wave, can be jumped over
         this.yaw = turn(this.yaw, toPlayer, dt * 2);
         if (this.t > 0.85 && !this.hitDone) {
@@ -204,9 +247,11 @@ class Zombie {
         break;
     }
 
-    if (this.state !== 'leap') this.walk(dt, move, nav);
+    const airborne = this.def.flies && this.state !== 'spawn';
+    if (airborne) { if (this.state !== 'swoop') this.fly(dt, move, player); }
+    else if (this.state !== 'leap') this.walk(dt, move, nav);
     this.gait = lerp(this.gait, move.length(), Math.min(1, dt * 8));
-    this.phase += dt * (this.type === 'runner' ? 2.0 : 2.7) * this.gait;
+    this.phase += airborne ? dt * 10 : dt * (this.type === 'runner' ? 2.0 : 2.7) * this.gait; // wings never rest
     return true;
   }
 
@@ -217,6 +262,10 @@ class Zombie {
     if (this.type === 'runner') {
       if (dist < 1.7 && level) return 'scratch';
       return dist > 3 && dist < 8.5 && this.los && Math.abs(dy) < 3 && 'crouch';
+    }
+    if (this.type === 'flyer') {
+      const high = dy < -HOVER * 0.6 || this.t > 5; // under a tree or a roof there may be no room to climb
+      return high && dist > 3 && dist < 13 && this.los && 'poise';
     }
     if (dist < 3.1 && level) return 'slam';
     return dist > 4.5 && dist < 24 && this.los && 'vomit';
@@ -242,6 +291,64 @@ class Zombie {
     this.host.acid.lob(a, b, g);
   }
 
+  /** Harpy: round and round a player it sees; along the walkable way to one it does not. */
+  circle(dt, dx, dz, dist, hurry) {
+    const speed = this.speed * (this.slow > 0 ? 0.35 : 1) * hurry, d = dist || 1;
+    if (this.los) {
+      const inward = clamp((dist - RING) / 2.5, -1, 1), round = Math.sqrt(1 - inward * inward) * this.side;
+      this.dir.set((dx * inward - dz * round) / d, 0, (dz * inward + dx * round) / d);
+      this.yaw = turn(this.yaw, Math.atan2(dx, dz), dt * 7);
+    } else {
+      if (!this.host.world.nav.steer(this.pos.x, this.pos.z, this.dir)) this.dir.set(dx / d, 0, dz / d);
+      this.yaw = turn(this.yaw, Math.atan2(this.dir.x, this.dir.z), dt * 7);
+    }
+    move.copy(this.dir).multiplyScalar(speed);
+  }
+
+  fly(dt, m, player) {
+    const { nav } = this.host.world;
+    this.push.multiplyScalar(Math.exp(-dt * 5));
+    this.sideT -= dt;
+    const v = a.set(m.x + this.push.x, 0, m.z + this.push.z);
+    const ground = nav.heightAt(this.pos.x, this.pos.z);
+    let height = player.pos.y + HOVER;
+    if (!this.los) {
+      height = ground;
+      for (const s of [0.7, 1.4]) { // rise in time for the next ledge or car
+        const x = this.pos.x + this.dir.x * s, z = this.pos.z + this.dir.z * s;
+        if (nav.canStand(x, z, ground)) height = Math.max(height, nav.heightAt(x, z));
+      }
+      height += LOW;
+    }
+    v.y = clamp((Math.max(height, ground + LOW) - this.pos.y) * 2.5, -4, 4);
+    // Close to the ground the walkable grid already keeps clear of walls.
+    if (!this.los && this.pos.y - ground < 2 * LOW + 0.2 && nav.canStand(this.pos.x, this.pos.z, this.pos.y)) {
+      const x = this.pos.x + v.x * dt, z = this.pos.z + v.z * dt;
+      if (nav.canStand(x, z, this.pos.y)) { this.pos.x = x; this.pos.z = z; }
+      else if (nav.canStand(x, this.pos.z, this.pos.y)) this.pos.x = x;
+      else if (nav.canStand(this.pos.x, z, this.pos.y)) this.pos.z = z;
+      this.pos.y = Math.max(this.pos.y + v.y * dt, nav.heightAt(this.pos.x, this.pos.z) + 0.1);
+    } else if (!this.glide(v, dt) && this.sideT < 0) { this.side = -this.side; this.sideT = 1.5; }
+  }
+
+  /** Moves through the air by v (which it changes), sliding along walls. False when something was in the way. */
+  glide(v, dt) {
+    const { world } = this.host;
+    for (let tries = 0; tries < 3; tries++) {
+      const speed = v.length();
+      if (speed < 1e-3) break;
+      const hit = world.raycast(b.copy(this.pos).setY(this.pos.y + CHEST), step.copy(v).divideScalar(speed), speed * dt + WINGROOM);
+      if (!hit) {
+        if (world.nav.index(this.pos.x + v.x * dt, this.pos.z + v.z * dt) < 0) break; // the edge of the map
+        this.pos.addScaledVector(v, dt);
+        this.pos.y = Math.max(this.pos.y, world.nav.heightAt(this.pos.x, this.pos.z) + 0.1);
+        return tries === 0;
+      }
+      v.addScaledVector(hit.face.normal, -v.dot(hit.face.normal));
+    }
+    return false;
+  }
+
   walk(dt, m, nav) {
     this.push.multiplyScalar(Math.exp(-dt * 7));
     const vx = m.x + this.push.x, vz = m.z + this.push.z;
@@ -264,7 +371,7 @@ class Zombie {
     this.stuck += dt;
     if (this.stuck < 5) return;
     const { nav } = this.host.world;
-    const lost = dist > 4 && this.mark.distanceTo(this.pos) < 0.7;
+    const lost = !(this.def.flies && this.los) && dist > 4 && this.mark.distanceTo(this.pos) < 0.7;
     const far = !this.los && nav.pathDistance(this.pos.x, this.pos.z) > 75;
     this.stuck = 0;
     this.mark.copy(this.pos);
@@ -298,10 +405,10 @@ export class Horde {
     // Personal space, so a crowd surrounds the player instead of stacking up.
     for (let i = 0; i < L.length; i++) {
       const p = L[i];
-      if (!p.alive || p.state === 'leap') continue;
+      if (!p.alive || p.state === 'leap' || p.state === 'swoop') continue;
       for (let j = i + 1; j < L.length; j++) {
         const q = L[j];
-        if (!q.alive || q.state === 'leap') continue;
+        if (!q.alive || q.state === 'leap' || q.state === 'swoop' || p.def.flies !== q.def.flies) continue;
         const dx = q.pos.x - p.pos.x, dz = q.pos.z - p.pos.z, r = p.def.radius + q.def.radius + 0.12, d = Math.hypot(dx, dz);
         if (d >= r || d < 1e-4) continue;
         const f = ((r - d) / d) * Math.min(0.5, dt * 14); // the lighter one gives way

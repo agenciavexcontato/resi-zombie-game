@@ -167,3 +167,28 @@ test('zombies go for the nearest player', () => {
   room.tick();
   assert.equal(z.target, a.player);
 });
+
+test('a harpy takes off, swoops, and can be shot out of the air', () => {
+  const { room, people: [{ player, inbox }] } = setup();
+  room.waves.update = () => {};
+  room.tick();
+  const spot = room.waves.findSpawn(), z = room.horde.spawn('flyer', spot.x, spot.z, 1);
+  let top = 0;
+  run(room, 40, () => { player.idle = 0; player.hp = 100; if (z.state === 'chase' && z.los) top = Math.max(top, z.pos.y - player.pos.y); });
+  assert.ok(top > 2.5, `it only got ${top} m above the player`);
+  assert.ok(inbox.some((m) => m.t === 'hurt' && m.n === 15), 'someone who stands still gets hit');
+
+  assert.equal(room.horde.get(z.id), z, 'still the same game');
+  for (let i = 0; i < 400 && !(z.state === 'chase' && z.los && z.pos.y - player.pos.y > 2.5); i++) { player.hp = 100; room.tick(); }
+  const { nav } = room.world, high = z.pos.y;
+  for (let i = 0; i < 40 && z.alive; i++) { player.cool = 1; room.shoot(player, shotAt(room, player, z)); room.tick(); }
+  assert.equal(z.alive, false);
+  assert.equal(player.kills, 1);
+  run(room, 1.5);
+  assert.ok(z.pos.y < high - 1, 'the body falls');
+  room.pickups.list = [];
+  z.pos.set(nav.cellX(nav.blocked.indexOf(1, nav.blocked.length >> 1)), 9, nav.cellZ(nav.blocked.indexOf(1, nav.blocked.length >> 1)));
+  for (let i = 0; i < 100 && !room.pickups.list.length; i++) room.pickups.lootFrom(z, player);
+  const [loot] = room.pickups.list;
+  assert.ok(nav.main[nav.index(loot.x, loot.z)], 'what it drops can be reached');
+});

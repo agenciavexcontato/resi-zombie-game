@@ -24,6 +24,7 @@ Play online: <https://almeidiano.github.io/resi-zombie-game/>
 | Ammo from boxes and from clearing a wave | `SUPPLIES` in `src/sim/weapons.js` |
 | Zombie health, speed, score | `TYPES` in `src/sim/types.js` |
 | Zombie attacks | the `switch` in `Zombie.update`, `src/sim/zombies.js` |
+| Height and circling distance of the flying harpies | `HOVER` and `RING` in `src/sim/zombies.js` |
 | Zombie and player looks | `src/characters.js` |
 | Wave size and mix, also per number of players | `Waves.roster` and `Waves.start` in `src/sim/waves.js` |
 | Light, fog, flashlight | `#light` in `src/main.js` |
