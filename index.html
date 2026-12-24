@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Resi Game</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2310161f'/%3E%3Crect x='3' y='2' width='10' height='14' fill='%23d8d2c4'/%3E%3Crect x='6.5' y='2' width='3' height='14' fill='%23b5452f'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-BHOKbe4a.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BGEdqgCJ.css">
+  <script type="module" crossorigin src="./assets/index-D-ttNdKk.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DWQrS2I_.css">
 </head>
 <body data-state="loading">
   <main id="stage"></main>
@@ -30,6 +30,7 @@
     <div class="vitals">
       <strong id="hp">100</strong>
       <div class="bars">
+        <div class="bar" id="vest" hidden><i id="armor"></i></div>
         <div class="bar"><i id="hpBar"></i></div>
         <div class="bar thin"><i id="stamina"></i></div>
       </div>
@@ -39,6 +40,7 @@
       <div class="ammo"><strong id="mag">12</strong><span id="reserve">∞</span></div>
     </div>
 
+    <div id="scope" hidden><i></i><i></i><b></b></div>
     <div id="banner"><strong id="bannerTitle"></strong><span id="bannerNote"></span></div>
     <div id="toast" role="status"></div>
     <div id="warn"></div>
@@ -68,7 +70,8 @@
         <div><dt><kbd>V</kbd></dt><dd>First / third person</dd></div>
         <div><dt><kbd>Left click</kbd></dt><dd>Shoot</dd></div>
         <div><dt><kbd>Right click</kbd></dt><dd>Aim</dd></div>
-        <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Pistol, shotgun, SMG</dd></div>
+        <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></dt><dd>Pistol, shotgun, SMG, sniper</dd></div>
+        <div><dt><kbd>G</kbd></dt><dd>Grenade</dd></div>
         <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
         <div><dt><kbd>F</kbd></dt><dd>Flashlight</dd></div>
         <div><dt><kbd>Tab</kbd></dt><dd>Scores (multiplayer)</dd></div>
