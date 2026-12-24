@@ -4,6 +4,7 @@ import { Teammate, textColorOf } from './teammate.js';
 import { Snapshots } from './sim/snapshots.js';
 import { TICK, VIEW_DELAY, decodeSnapshot, encodeMove } from './sim/protocol.js';
 
+const RECENT = 30_000; // ms of connection history shown in the score table
 const GRIEVE = 2.2; // seconds looking at one's own body before following a teammate
 const _muzzle = new THREE.Vector3(), _to = new THREE.Vector3(), _eye = new THREE.Vector3(), _back = new THREE.Vector3();
 
@@ -21,6 +22,7 @@ export class Online {
     this.pickups = { list: pickups.map(({ k, ...p }) => ({ ...p, kind: k })) };
     this.waves = { n: 0, phase: 'break', timer: 0, remaining: 0 };
     this.roster = [];
+    this.health = [];              // the last seconds of the connection, for the score table
     this.team = new Map();
     this.viewTime = 0;
     this.seq = 0;
@@ -33,6 +35,8 @@ export class Online {
   snapshot(buffer) {
     const snap = decodeSnapshot(buffer);
     if (!snap) return;
+    this.#watch('gap', this.silence);
+    this.heard = performance.now();
     const ahead = snap.time - performance.now() / 1000;
     // Follow the fastest arrivals, and forget them slowly in case the route gets longer.
     if (this.ahead === undefined || ahead > this.ahead || ahead < this.ahead - 0.3) this.ahead = ahead;
@@ -43,6 +47,22 @@ export class Online {
     w.n = snap.wave; w.phase = snap.phase; w.timer = snap.timer; w.remaining = snap.remaining;
     if (me?.alive && this.game.player.alive) this.game.player.hp = me.hp;
   }
+
+  /** Once a second: scores and pings, and how late the server's slowest step was. */
+  scores({ list, late = 0 }) {
+    this.roster = list;
+    this.#watch('late', late);
+  }
+
+  /** ms since the server was last heard from. */
+  get silence() { return this.heard ? performance.now() - this.heard : 0; }
+  #watch(kind, ms) {
+    const now = performance.now();
+    while (this.health.length && now - this.health[0].now > RECENT) this.health.shift();
+    this.health.push({ now, kind, ms });
+  }
+  /** The worst of the last while, in ms: 'gap' between updates, server 'late', or 'frame' of this browser. */
+  worst(kind) { return this.health.reduce((m, h) => (h.kind === kind ? Math.max(m, h.ms) : m), kind === 'gap' ? this.silence : 0); }
 
   ev({ at, ev }) { for (const e of ev) this.queue.push([at, e]); }
 
@@ -97,6 +117,8 @@ export class Online {
 
   update(dt) {
     const { game } = this, now = performance.now() / 1000;
+    if (this.drawn) this.#watch('frame', (now - this.drawn) * 1000);
+    this.drawn = now;
     const newest = this.past.last?.time ?? 0;
     this.viewTime = Math.max(this.viewTime, Math.min(newest, now + (this.ahead ?? 0) - VIEW_DELAY));
     while (this.queue.length && this.queue[0][0] <= this.viewTime + 1e-3) this.#play(this.queue.shift()[1]);

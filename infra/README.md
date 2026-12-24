@@ -77,4 +77,6 @@ With 4 rooms of 16 bots, the server used 37% of one core on average and 51% at p
 `MaxRooms` above 4. Each player downloads about 21 KB/s, or 1.2 GB per hour for a full room.
 
 To look inside the instance: `aws ssm start-session --target <InstanceId>`, then
-`journalctl -u resi -u resi-idle`.
+`journalctl -u resi -u resi-idle`. When zombies freeze for a moment, `journalctl -u resi | grep paused`
+tells whether it was the server or one player's connection. The score table (Tab) shows the same live:
+if only `updates` is high it was the connection, otherwise the server or that player's browser.

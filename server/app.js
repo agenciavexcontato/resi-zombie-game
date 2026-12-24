@@ -6,7 +6,9 @@ import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, PROTOCOL, TICK, d
 import { Room } from './room.js';
 
 const EMPTY_FOR = 30_000;      // ms an empty room is kept, in case someone lost their connection
-const HEARTBEAT = 15_000;      // ms
+const HEARTBEAT = 15_000;      // ms without an answer before a connection counts as dead
+const PING_EVERY = 2000;       // ms
+const PAUSE = 500;             // ms of delay worth a line in the log: players see the zombies stop
 const MESSAGES = 150;          // per second and connection; a player firing an SMG sends about 35
 const SLOW = 256 * 1024;       // bytes waiting to be sent before snapshots are skipped
 const STUCK = 2 * 1024 * 1024; // bytes waiting before the connection is dropped
@@ -62,6 +64,8 @@ export function createApp({ map, origins = [], maxRooms = 4, maxPerAddress = 40,
       const now = performance.now();
       if (room.players.length) emptySince = now;
       else if (now - emptySince > EMPTY_FOR) { rooms.delete(code); log(`room ${code} closed (${rooms.size} running)`); return; }
+      room.late = Math.max(room.late, now - next);
+      if (now - next > PAUSE) log(`room ${code}: the server paused for ${Math.round(now - next)} ms`);
       try { room.tick(); } catch (err) {
         // One broken game must not take the others down with it.
         console.error(`room ${code} failed`, err);
@@ -78,7 +82,7 @@ export function createApp({ map, origins = [], maxRooms = 4, maxPerAddress = 40,
 
   function connected(ws) {
     let player = null, room = null, name = '', greeted = false, budget = MESSAGES;
-    ws.alive = true;
+    ws.heard = performance.now();
     const send = (data) => {
       if (ws.readyState !== ws.OPEN) return;
       if (ws.bufferedAmount > STUCK) { ws.terminate(); return; }
@@ -91,12 +95,19 @@ export function createApp({ map, origins = [], maxRooms = 4, maxPerAddress = 40,
       leave();
       room = target;
       player = room.join(name, send);
+      player.connection = ws; // its ping goes into the score table
       player.kick = (why) => { leave(); send({ t: 'kicked', why }); };
     };
     const sendRooms = () => send({ t: 'rooms', list: [...rooms.values()].filter((r) => r.open && r.players.length).map((r) => r.summary) });
 
     const refill = setInterval(() => { budget = MESSAGES; }, 1000);
-    ws.on('pong', () => { ws.alive = true; });
+    ws.on('pong', (data) => {
+      ws.heard = performance.now();
+      const ms = ws.heard - Number(data);
+      if (!(ms >= 0)) return;
+      if (room && ms > PAUSE && !(ws.latency > PAUSE)) log(`room ${room.code}: the connection of player ${player.id} paused for ${Math.round(ms)} ms`);
+      ws.latency = Math.round(ms);
+    });
     ws.on('error', () => {});
     ws.on('close', () => { clearInterval(refill); leave(); });
     ws.on('message', (data, binary) => {
@@ -137,11 +148,11 @@ export function createApp({ map, origins = [], maxRooms = 4, maxPerAddress = 40,
 
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
-      if (!ws.alive) { ws.terminate(); continue; }
-      ws.alive = false;
-      ws.ping();
+      const now = performance.now();
+      if (now - ws.heard > HEARTBEAT) ws.terminate();
+      else ws.ping(String(now)); // browsers answer by themselves, even while the game is busy drawing
     }
-  }, HEARTBEAT);
+  }, PING_EVERY);
   const gauge = setInterval(() => {
     const now = performance.eventLoopUtilization();
     load = performance.eventLoopUtilization(now, before).utilization;

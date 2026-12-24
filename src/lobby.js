@@ -28,7 +28,7 @@ export class Lobby {
     const online = (m) => (data) => game.online?.[m](data);
     this.net = new Net({
       snapshot: online('snapshot'), ev: online('ev'), place: online('place'), hurt: online('hurt'), mark: online('mark'), got: online('got'),
-      roster: ({ list }) => { if (game.online) game.online.roster = list; },
+      roster: online('scores'),
       rooms: ({ list }) => this.#showRooms(list),
       joined: (m) => { this.#busy(false); this.status(''); game.enterOnline(new Online(game, this.net, m)); },
       error: ({ why }) => { this.#busy(false); this.status(ERRORS[why] ?? 'The server refused the request.', true); if (why === 'name') this.name.focus(); },

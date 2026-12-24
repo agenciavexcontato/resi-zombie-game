@@ -9,7 +9,7 @@ const DOT = { walker: '#ff6a4d', runner: '#ffb02e', bloater: '#b7f23c' };
 export class Hud {
   constructor(game) {
     this.game = game;
-    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar', 'team', 'board', 'boardTitle', 'boardRows'].map((k) => [k, $(k)]));
+    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar', 'team', 'board', 'boardTitle', 'boardRows', 'boardNet', 'lag'].map((k) => [k, $(k)]));
     this.el.slots.innerHTML = ORDER.map((k, i) => `<li data-k="${k}"><kbd>${i + 1}</kbd>${WEAPONS[k].name}</li>`).join('');
     this.slotEls = [...this.el.slots.children];
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -51,7 +51,7 @@ export class Hud {
     this.el.hurtDir.style.transform = `rotate(${Math.atan2(right, fwd)}rad)`;
     this.#flash(this.el.hurtDir, 'on', 900);
   }
-  reset() { this.vig = 0; this.feed.clear(); this.el.team.replaceChildren(); this.el.board.hidden = true; this.warn(''); for (const k of ['banner', 'toast', 'marker', 'hurtDir']) this.el[k].classList.remove('on'); }
+  reset() { this.vig = 0; this.feed.clear(); this.el.team.replaceChildren(); this.el.board.hidden = this.el.lag.hidden = true; this.warn(''); for (const k of ['banner', 'toast', 'marker', 'hurtDir']) this.el[k].classList.remove('on'); }
 
   update(dt) {
     const { player, weapons, live: { waves }, score, online } = this.game;
@@ -99,6 +99,7 @@ export class Hud {
     const { el, game } = this;
     const board = over || (game.state === 'playing' && game.input.keys.has('Tab'));
     el.board.hidden = !board;
+    el.lag.hidden = online.silence < 700; // the zombies stand still because of the connection, not the game
     if (performance.now() < (this.teamT ?? 0)) return;
     this.teamT = performance.now() + 200;
     const cell = (tag, text) => { const c = document.createElement(tag); c.textContent = text; return c; };
@@ -117,9 +118,11 @@ export class Hud {
     el.boardRows.replaceChildren(...[...online.roster].sort((a, b) => b.score - a.score).map((r) => {
       const tr = document.createElement('tr');
       tr.classList.toggle('mine', r.id === online.id);
-      tr.append(...[r.name, r.score.toLocaleString('en-US'), r.kills, r.heads, `${r.acc}%`, r.downs].map((v) => cell('td', v)));
+      tr.append(...[r.name, r.score.toLocaleString('en-US'), r.kills, r.heads, `${r.acc}%`, r.downs, r.ping === undefined ? '…' : `${r.ping} ms`].map((v) => cell('td', v)));
       return tr;
     }));
+    const [gap, late, frame] = ['gap', 'late', 'frame'].map((k) => Math.round(online.worst(k)));
+    el.boardNet.textContent = `Longest pause in 30 s: updates ${gap} ms (about 50 is normal), server ${late} ms, this browser ${frame} ms`;
   }
 
   #drawMap() {

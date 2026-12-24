@@ -31,6 +31,7 @@ export class Room {
     this.over = false;
     this.fieldT = 0;
     this.rosterT = 0;
+    this.late = 0;           // ms the slowest recent step came too late, set by the loop in app.js
     this.horde = new Horde(this);
     this.waves = new Waves(this, { firstBreak: FIRST_BREAK });
     this.pickups = new Pickups(this);
@@ -39,7 +40,7 @@ export class Room {
 
   get full() { return this.players.length >= MAX_PLAYERS; }
   get summary() { return { code: this.code, players: this.players.length, wave: Math.max(1, this.waves.n) }; }
-  get #roster() { return this.players.map((p) => ({ id: p.id, name: p.name, score: p.score, kills: p.kills, heads: p.heads, downs: p.downs, acc: p.shots ? Math.round((p.hits / p.shots) * 100) : 0 })); }
+  get #roster() { return this.players.map((p) => ({ id: p.id, name: p.name, score: p.score, kills: p.kills, heads: p.heads, downs: p.downs, acc: p.shots ? Math.round((p.hits / p.shots) * 100) : 0, ping: p.connection?.latency })); }
 
   emit(event) { this.events.push(event); }
   #all(data) { for (const p of this.players) p.send(data); }
@@ -164,7 +165,7 @@ export class Room {
     })) });
     if (this.events.length) { this.#all(JSON.stringify({ t: 'ev', at: time, ev: this.events })); this.events = []; }
     this.rosterT -= TICK;
-    if (this.rosterT <= 0) { this.rosterT = 1; this.#all(JSON.stringify({ t: 'roster', list: this.#roster })); }
+    if (this.rosterT <= 0) { this.rosterT = 1; this.#all(JSON.stringify({ t: 'roster', list: this.#roster, late: Math.round(this.late) })); this.late = 0; }
     this.#all(encodeSnapshot({
       time, wave: waves.n, phase: this.over ? 'over' : waves.phase, timer: this.over ? this.overT : waves.timer, remaining: waves.remaining, players, zombies: horde.list,
     }));
