@@ -7,7 +7,7 @@ import { NavGrid } from './nav.js';
 // The scan's nodes carry a non-uniform scale (12.86 / 14.71 / 12.86) and are about 1.7x
 // smaller than life (cars ~2.4 units long). These factors restore true proportions in
 // metres, so people, cars and doorways have believable sizes.
-const SCALE_XZ = 1.7;
+const SCALE_XZ = 2;
 const SCALE_Y = SCALE_XZ * (12.858 / 14.71);
 const ORIGIN = new THREE.Vector3(-33.3, 6.9, 14.7); // centre of the car park, at ground level
 
