@@ -52,11 +52,8 @@ export class Waves {
       this.phase = 'break';
       this.timer = BREAK;
       player.heal(25);
-      weapons.addAmmo('shotgun', 4);
-      weapons.addAmmo('smg', 32);
-      weapons.addAmmo('pistol', 12);
       this.game.score += this.n * 250;
-      hud.banner(`Wave ${this.n} cleared`, '+25 health, ammo restocked');
+      hud.banner(`Wave ${this.n} cleared`, '+25 health');
       this.game.audio.wave(false);
     }
   }
@@ -114,7 +111,7 @@ export class Pickups {
       const near = player.alive && Math.hypot(player.pos.x - p.m.position.x, player.pos.z - p.m.position.z) < 1.15 && Math.abs(player.pos.y - p.y) < 1.8;
       if (near && !(p.kind === 'med' && player.hp >= player.maxHp)) {
         if (p.kind === 'med') { player.heal(35); hud.toast('+35 health'); }
-        else { weapons.addAmmo('shotgun', 4); weapons.addAmmo('smg', 32); weapons.addAmmo('pistol', 12); hud.toast('+4 shells, +32 SMG rounds +12 pistol rounds'); }
+        else { weapons.addAmmo('shotgun', 4); weapons.addAmmo('smg', 16); weapons.addAmmo('pistol', 8); hud.toast('+4 shells, +16 SMG rounds +8 pistol rounds'); }
         audio.pickup();
         p.t = 99;
       }
