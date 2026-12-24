@@ -17,7 +17,7 @@ export class Waves {
     const runners = n < 2 ? 0 : Math.round(total * Math.min(0.45, 0.14 + n * 0.035));
     const list = [...Array(bloaters).fill('bloater'), ...Array(runners).fill('runner')];
     while (list.length < total) list.push('walker');
-    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[list[i], list[j]] = [list[j], list[i]]; }
     return list;
   }
 
@@ -52,8 +52,9 @@ export class Waves {
       this.phase = 'break';
       this.timer = BREAK;
       player.heal(25);
-      weapons.addAmmo('shotgun', 8);
-      weapons.addAmmo('smg', 48);
+      weapons.addAmmo('shotgun', 4);
+      weapons.addAmmo('smg', 32);
+      weapons.addAmmo('pistol', 12);
       this.game.score += this.n * 250;
       hud.banner(`Wave ${this.n} cleared`, '+25 health, ammo restocked');
       this.game.audio.wave(false);
@@ -113,7 +114,7 @@ export class Pickups {
       const near = player.alive && Math.hypot(player.pos.x - p.m.position.x, player.pos.z - p.m.position.z) < 1.15 && Math.abs(player.pos.y - p.y) < 1.8;
       if (near && !(p.kind === 'med' && player.hp >= player.maxHp)) {
         if (p.kind === 'med') { player.heal(35); hud.toast('+35 health'); }
-        else { weapons.addAmmo('shotgun', 6); weapons.addAmmo('smg', 32); hud.toast('+6 shells, +32 SMG rounds'); }
+        else { weapons.addAmmo('shotgun', 4); weapons.addAmmo('smg', 32); weapons.addAmmo('pistol', 12); hud.toast('+4 shells, +32 SMG rounds +12 pistol rounds'); }
         audio.pickup();
         p.t = 99;
       }
