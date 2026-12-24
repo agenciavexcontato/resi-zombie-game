@@ -113,8 +113,11 @@ function bloaterParts(v) {
   };
 }
 
-function survivorParts() {
-  const jacket = '#b5452f', dark = '#26292e', skin = '#c08a62', pants = '#3b4150';
+/** One jacket per player; the first is the single-player look. */
+export const JACKETS = ['#b5452f', '#2f6fb5', '#d19a2a', '#4f8f4a', '#7d4fa3', '#2f9a94', '#c2608c', '#8a8f98'];
+
+function survivorParts(v) {
+  const jacket = JACKETS[v], dark = '#26292e', skin = '#c08a62', pants = '#3b4150';
   return {
     dims: { hip: 0.9, thigh: 0.45, torso: 0.6, shoulder: 0.26, legX: 0.12, arm: 0.3 },
     torso: [
@@ -138,7 +141,7 @@ function survivorParts() {
 }
 
 const BUILDERS = { walker: walkerParts, runner: runnerParts, bloater: bloaterParts, survivor: survivorParts };
-const VARIANTS = { walker: 12, runner: 3, bloater: 2, survivor: 1 };
+const VARIANTS = { walker: 12, runner: 3, bloater: 2, survivor: JACKETS.length };
 const cache = new Map();
 const eyeGeo = new THREE.BoxGeometry(1, 1, 1);
 const glowMats = new Map();
@@ -159,8 +162,9 @@ function template(kind, v) {
 }
 
 export class Rig {
-  constructor(kind, { ownMaterial = true, scale = 1 } = {}) {
-    const { geo, dims, eyes } = template(kind, Math.floor(Math.random() * VARIANTS[kind]));
+  /** @param look any whole number; picks one of the kind's variants */
+  constructor(kind, { ownMaterial = true, scale = 1, look = 0 } = {}) {
+    const { geo, dims, eyes } = template(kind, look % VARIANTS[kind]);
     this.dims = dims;
     this.material = ownMaterial ? makeMaterial() : sharedMaterial;
     const mesh = (g, parent, x = 0, y = 0, z = 0) => {

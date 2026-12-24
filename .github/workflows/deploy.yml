@@ -1,0 +1,34 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: { group: deploy, cancel-in-progress: false }
+permissions:
+  contents: read
+  id-token: write # lets this job ask AWS for short-lived credentials
+env:
+  AWS_REGION: sa-east-1
+  STACK: resi-game
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+    steps:
+      - if: env.ROLE == ''
+        run: echo "::notice::Not deployed. Set the AWS_DEPLOY_ROLE_ARN secret first, see infra/README.md."
+      - if: env.ROLE != ''
+        uses: actions/checkout@v5
+      - if: env.ROLE != ''
+        uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - if: env.ROLE != ''
+        run: npm ci && npm test && npm run build && npm run build:server
+      - if: env.ROLE != ''
+        uses: aws-actions/configure-aws-credentials@v5
+        with: { role-to-assume: '${{ secrets.AWS_DEPLOY_ROLE_ARN }}', aws-region: '${{ env.AWS_REGION }}' }
+      - if: env.ROLE != ''
+        run: ./infra/deploy.sh "$STACK"

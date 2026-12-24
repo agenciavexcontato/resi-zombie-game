@@ -1,5 +1,5 @@
 // Navigation grid derived from the raw triangles of the map, plus a flow field that
-// leads every zombie to the player. One field serves any number of zombies.
+// leads every zombie to the nearest player. One field serves any number of zombies.
 
 const CELL = 0.5;
 const STEP = 0.45;        // height difference walked over without slowing down
@@ -11,6 +11,14 @@ const DZ = [0, 1, 1, 1, 0, -1, -1, -1];
 const BUCKETS = 256;      // must exceed the largest single edge cost
 const INF = 0x7fffffff;
 export const COST_PER_METRE = 20;
+
+/** Writes the direction from (x,z) to the centre of cell c into out. */
+function towards(nav, c, x, z, out) {
+  const dx = nav.cellX(c) - x, dz = nav.cellZ(c) - z, l = Math.hypot(dx, dz);
+  if (l < 1e-3) return false;
+  out.set(dx / l, 0, dz / l);
+  return true;
+}
 
 export class NavGrid {
   constructor(positions, bounds) {
@@ -31,13 +39,20 @@ export class NavGrid {
     this.#buildEdges();
   }
 
+  /** A grid with its own flow field that shares the map data: one per game on the server. */
+  fork() {
+    const nav = Object.create(this);
+    nav.dist = new Int32Array(this.dist.length).fill(INF);
+    return nav;
+  }
+
   /**
    * Fixes the playable region (everything that can walk to x,z) and the places in it where
    * zombies may appear: flat, low, away from walls and not under a roof or a tree.
    */
   setHome(x, z) {
     this.main = null;
-    this.updateField(x, z);
+    this.updateField([{ x, z }]);
     const { w, h, ground, blocked, dist, ceiling } = this;
     this.main = new Uint8Array(w * h);
     this.spawnCells = [];
@@ -161,16 +176,20 @@ export class NavGrid {
     return -1;
   }
 
-  /** Dijkstra from the target with a circular bucket queue (integer costs). */
-  updateField(x, z) {
-    const start = this.nearestOpen(x, z, 40);
-    if (start < 0) return;
+  /**
+   * Dijkstra from all targets at once with a circular bucket queue (integer costs), so every
+   * cell leads to its nearest target. Cells further than `reach` metres may be left out.
+   */
+  updateField(targets, reach = Infinity) {
     const { dist, cost, offsets, buckets } = this;
+    const starts = targets.map((p) => this.nearestOpen(p.x, p.z, 40)).filter((c) => c >= 0);
+    if (!starts.length) return;
     dist.fill(INF);
-    dist[start] = 0;
-    buckets[0].push(start);
-    let pending = 1;
+    let pending = 0;
+    for (const c of starts) if (dist[c]) { dist[c] = 0; buckets[0].push(c); pending++; }
+    const limit = reach * COST_PER_METRE;
     for (let D = 0; pending > 0; D++) {
+      if (D > limit) { for (const q of buckets) q.length = 0; break; }
       const q = buckets[D % BUCKETS];
       for (let k = 0; k < q.length; k++) {
         const c = q[k];
@@ -202,7 +221,7 @@ export class NavGrid {
     if (c < 0 || this.blocked[c] || this.dist[c] === INF) {
       c = this.nearestOpen(x, z, 8, true);
       if (c < 0) return false;
-      return this.#towards(c, x, z, out);
+      return towards(this, c, x, z, out);
     }
     // Look a few cells ahead so motion is smooth instead of snapping to 45 degrees.
     let n = c;
@@ -216,14 +235,7 @@ export class NavGrid {
       if (best < 0) break;
       n = best;
     }
-    return n !== c && this.#towards(n, x, z, out);
-  }
-
-  #towards(c, x, z, out) {
-    const dx = this.cellX(c) - x, dz = this.cellZ(c) - z, l = Math.hypot(dx, dz);
-    if (l < 1e-3) return false;
-    out.set(dx / l, 0, dz / l);
-    return true;
+    return n !== c && towards(this, n, x, z, out);
   }
 
   /** Can something standing at height y move onto this point? */

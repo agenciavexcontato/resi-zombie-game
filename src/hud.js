@@ -1,4 +1,6 @@
-import { ORDER, WEAPONS } from './weapons.js';
+import { ORDER, WEAPONS } from './sim/weapons.js';
+import { Feed } from './feed.js';
+import { colorOf } from './teammate.js';
 
 const $ = (id) => document.getElementById(id);
 const MAP_RADIUS = 42; // metres shown from the centre to the edge of the minimap
@@ -7,7 +9,7 @@ const DOT = { walker: '#ff6a4d', runner: '#ffb02e', bloater: '#b7f23c' };
 export class Hud {
   constructor(game) {
     this.game = game;
-    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar'].map((k) => [k, $(k)]));
+    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar', 'team', 'board', 'boardTitle', 'boardRows'].map((k) => [k, $(k)]));
     this.el.slots.innerHTML = ORDER.map((k, i) => `<li data-k="${k}"><kbd>${i + 1}</kbd>${WEAPONS[k].name}</li>`).join('');
     this.slotEls = [...this.el.slots.children];
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -15,6 +17,7 @@ export class Hud {
     this.mapSize = 184;
     this.el.map.width = this.el.map.height = this.mapSize * dpr;
     this.map.scale(dpr, dpr);
+    this.feed = new Feed($('feed'));
     this.cache = {};
     this.vig = 0;
     this.mapT = 0;
@@ -48,10 +51,10 @@ export class Hud {
     this.el.hurtDir.style.transform = `rotate(${Math.atan2(right, fwd)}rad)`;
     this.#flash(this.el.hurtDir, 'on', 900);
   }
-  reset() { this.vig = 0; this.warn(''); for (const k of ['banner', 'toast', 'marker', 'hurtDir']) this.el[k].classList.remove('on'); }
+  reset() { this.vig = 0; this.feed.clear(); this.el.team.replaceChildren(); this.el.board.hidden = true; this.warn(''); for (const k of ['banner', 'toast', 'marker', 'hurtDir']) this.el[k].classList.remove('on'); }
 
   update(dt) {
-    const { player, weapons, waves, score } = this.game;
+    const { player, weapons, live: { waves }, score, online } = this.game;
     const hp = Math.ceil(player.hp);
     this.#text('hp', String(hp));
     this.el.hpBar.style.transform = `scaleX(${player.hp / player.maxHp})`;
@@ -59,8 +62,10 @@ export class Hud {
     this.el.stamina.style.transform = `scaleX(${player.stamina})`;
 
     const fight = waves.phase === 'fight';
-    this.#text('wave', fight ? `Wave ${waves.n}` : `Wave ${waves.n + 1} in ${Math.max(0, Math.ceil(waves.timer))}`);
-    this.#text('waveNote', fight ? `${waves.remaining} infected left` : 'Press Enter to start now');
+    const over = waves.phase === 'over';
+    this.#text('wave', over ? `New game in ${Math.ceil(waves.timer)}` : fight ? `Wave ${waves.n}` : `Wave ${waves.n + 1} in ${Math.max(0, Math.ceil(waves.timer))}`);
+    this.#text('waveNote', fight ? `${waves.remaining} infected left` : online ? (over ? '' : 'Get ready') : 'Press Enter to start now');
+    if (online) this.#drawTeam(online, over);
     this.#text('score', score.toLocaleString('en-US'));
 
     const a = weapons.ammo[weapons.current];
@@ -89,8 +94,36 @@ export class Hud {
     if (this.mapT <= 0) { this.mapT = 1 / 30; this.#drawMap(); }
   }
 
+  /** Health of the others at the left, and the score table while Tab is held or the game is over. */
+  #drawTeam(online, over) {
+    const { el, game } = this;
+    const board = over || (game.state === 'playing' && game.input.keys.has('Tab'));
+    el.board.hidden = !board;
+    if (performance.now() < (this.teamT ?? 0)) return;
+    this.teamT = performance.now() + 200;
+    const cell = (tag, text) => { const c = document.createElement(tag); c.textContent = text; return c; };
+    el.team.replaceChildren(...[...online.team.values()].map((m) => {
+      const li = document.createElement('li'), bar = document.createElement('div'), fill = document.createElement('i');
+      li.classList.toggle('down', !m.alive);
+      bar.className = 'bar';
+      fill.style.background = colorOf(m.id);
+      fill.style.transform = `scaleX(${m.hp / 100})`;
+      bar.append(fill);
+      li.append(cell('span', m.name), bar);
+      return li;
+    }));
+    if (!board) return;
+    el.boardTitle.textContent = over ? `The condo has fallen. Wave ${online.waves.n}` : `Room ${online.code}`;
+    el.boardRows.replaceChildren(...[...online.roster].sort((a, b) => b.score - a.score).map((r) => {
+      const tr = document.createElement('tr');
+      tr.classList.toggle('mine', r.id === online.id);
+      tr.append(...[r.name, r.score.toLocaleString('en-US'), r.kills, r.heads, `${r.acc}%`, r.downs].map((v) => cell('td', v)));
+      return tr;
+    }));
+  }
+
   #drawMap() {
-    const g = this.map, S = this.mapSize, { player, horde, pickups, world } = this.game;
+    const g = this.map, S = this.mapSize, { player, live: { zombies, pickups }, online, world } = this.game;
     const m = world.minimap, k = S / 2 / MAP_RADIUS;
     g.save();
     g.clearRect(0, 0, S, S);
@@ -111,8 +144,9 @@ export class Hud {
       g.fillStyle = color; g.beginPath(); g.arc(player.pos.x + dx, player.pos.z + dz, r, 0, 7); g.fill();
       g.lineWidth = 0.35; g.strokeStyle = '#0b1018'; g.stroke();
     };
-    for (const p of pickups.list) dot(p.m.position.x, p.m.position.z, 1.1, p.kind === 'ammo' ? '#ffe08a' : '#ffffff');
-    for (const z of horde.list) if (z.alive) dot(z.pos.x, z.pos.z, z.type === 'bloater' ? 2.2 : 1.5, DOT[z.type]);
+    for (const p of pickups.list) dot(p.x, p.z, 1.1, p.kind === 'ammo' ? '#ffe08a' : '#ffffff');
+    if (online) for (const m of online.team.values()) if (m.alive) dot(m.pos.x, m.pos.z, 1.8, colorOf(m.id));
+    for (const z of zombies) if (z.state !== 'dead') dot(z.pos.x, z.pos.z, z.type === 'bloater' ? 2.2 : 1.5, DOT[z.type]);
     g.restore();
     g.fillStyle = '#f2ecdc';
     g.beginPath(); g.moveTo(S / 2, S / 2 - 7); g.lineTo(S / 2 + 5, S / 2 + 5); g.lineTo(S / 2, S / 2 + 2); g.lineTo(S / 2 - 5, S / 2 + 5); g.fill();
