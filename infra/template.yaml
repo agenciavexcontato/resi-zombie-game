@@ -16,8 +16,11 @@ Parameters:
     Description: Rooms of up to 16 players that may run at once. Takes effect with the next deployment.
   GitHubRepository:
     Type: String
-    Default: almeidiano/resi-zombie-game
-    Description: The only repository whose main branch may deploy.
+    Default: almeidiano@57804926/resi-zombie-game@1304381615
+    Description: >-
+      The only repository whose main branch may deploy, the way GitHub identifies it to AWS. For another
+      repository, take it from: gh api repos/OWNER/NAME/actions/oidc/customization/sub -q .sub_claim_prefix
+      (without "repo:").
   GitHubOidcProviderArn:
     Type: String
     Default: ''
