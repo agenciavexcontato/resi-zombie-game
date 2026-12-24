@@ -3,8 +3,8 @@ import musicUrl from './sons/trilha.mp3?url';
 // Gunshots are recordings, one file per shot; everything else is synthesised.
 const files = import.meta.glob('./sons/*.wav', { eager: true, query: '?url', import: 'default' });
 const urls = (name) => Object.keys(files).filter((f) => f.startsWith(`./sons/${name}`)).map((f) => files[f]);
-const SHOTS = { pistol: urls('pistola'), shotgun: urls('shotgun'), smg: urls('sub') };
-const SHOT_VOLUME = { pistol: 0.6, shotgun: 0.95, smg: 0.42 };
+const SHOTS = { pistol: urls('pistola'), shotgun: urls('shotgun'), smg: urls('sub'), sniper: urls('sniper'), grenade: urls('granada') };
+const SHOT_VOLUME = { pistol: 0.6, shotgun: 0.95, smg: 0.42, sniper: 0.95, grenade: 1.1 };
 const MUSIC = { menu: 0.4, game: 0.17 }; // quieter while playing, so that zombies can be heard
 
 export class Audio {
@@ -129,15 +129,32 @@ export class Audio {
       s.playbackRate.value = 0.96 + Math.random() * 0.08;
       s.connect(this.#out(pos, SHOT_VOLUME[kind], 75));
       s.start();
-      if (kind === 'shotgun' && !pos) { this.click(0.36, 1400); this.click(0.52, 1900); }
+      this.#cycle(kind, pos);
       return;
     }
-    const o = this.#out(pos, { pistol: 0.5, shotgun: 0.8, smg: 0.36 }[kind], 75);
-    const k = { pistol: [0.16, 5200, 190], shotgun: [0.38, 3400, 120], smg: [0.1, 6200, 230] }[kind];
+    const o = this.#out(pos, { pistol: 0.5, shotgun: 0.8, smg: 0.36, sniper: 0.85 }[kind], 75);
+    const k = { pistol: [0.16, 5200, 190], shotgun: [0.38, 3400, 120], smg: [0.1, 6200, 230], sniper: [0.45, 4600, 150] }[kind];
     this.#hiss(o, { dur: k[0], vol: 1, from: k[1], to: 260 });
     this.#hiss(o, { dur: k[0] * 3.2, vol: 0.16, from: 900, to: 120 }); // echo off the buildings
     this.#tone(o, { dur: k[0] * 0.8, vol: 0.9, from: k[2], to: 42 });
-    if (kind === 'shotgun' && !pos) { this.click(0.36, 1400); this.click(0.52, 1900); }
+    this.#cycle(kind, pos);
+  }
+  /** The player's own pump or bolt after a shot. */
+  #cycle(kind, pos) {
+    if (pos) return;
+    if (kind === 'shotgun') { this.click(0.36, 1400); this.click(0.52, 1900); }
+    if (kind === 'sniper') { this.click(0.45, 1500, 0.2); this.click(0.62, 1200, 0.2); this.click(0.86, 1900, 0.2); }
+  }
+  toss() { if (this.#ready('toss')) { this.click(0, 3200, 0.2); this.#hiss(this.#out(null, 0.2), { t: 0.06, dur: 0.22, type: 'bandpass', from: 500, to: 1700, q: 1.2 }); } }
+  boom(pos) {
+    if (!this.#ready('boom', 0.04)) return;
+    const take = this.shots.grenade?.[0], o = this.#out(pos, SHOT_VOLUME.grenade, 120);
+    if (!take) { this.#tone(o, { dur: 0.9, from: 120, to: 24 }); this.#hiss(o, { dur: 1.1, from: 2600, to: 70 }); return; }
+    const s = this.ctx.createBufferSource();
+    s.buffer = take;
+    s.playbackRate.value = 0.94 + Math.random() * 0.12;
+    s.connect(o);
+    s.start();
   }
   click(t = 0, hz = 2200, vol = 0.16) {
     if (!this.ctx) return;

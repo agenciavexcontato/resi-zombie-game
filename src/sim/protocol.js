@@ -4,7 +4,7 @@
 import { ORDER } from './weapons.js';
 import { STATES, TYPE_NAMES, traits } from './types.js';
 
-export const PROTOCOL = 2;            // raise when old pages can no longer talk to the server
+export const PROTOCOL = 3;            // raise when old pages can no longer talk to the server
 export const MAX_PLAYERS = 16;
 export const TICK = 1 / 20;           // server step, and time between snapshots
 export const VIEW_DELAY = 0.1;        // how far behind the server the zombies are drawn
@@ -22,8 +22,8 @@ const putPos = (v, o, p) => { for (const k of ['x', 'y', 'z']) { v.setInt16(o, M
 const getPos = (v, o) => ({ x: v.getInt16(o, true) / POS, y: v.getInt16(o + 2, true) / POS, z: v.getInt16(o + 4, true) / POS });
 const byte = (n) => Math.max(0, Math.min(255, Math.round(n)));
 
-const putFlags = (p) => (p.alive ? 1 : 0) | (p.onGround ? 2 : 0) | (p.sprinting ? 4 : 0) | (p.aiming ? 8 : 0) | (p.reloading ? 16 : 0) | (ORDER.indexOf(p.weapon) << 5);
-const getFlags = (f) => ({ alive: !!(f & 1), onGround: !!(f & 2), sprinting: !!(f & 4), aiming: !!(f & 8), reloading: !!(f & 16), weapon: ORDER[(f >> 5) & 3] ?? ORDER[0] });
+const putFlags = (p) => (p.alive ? 1 : 0) | (p.onGround ? 2 : 0) | (p.sprinting ? 4 : 0) | (p.aiming ? 8 : 0) | (p.reloading ? 16 : 0) | (ORDER.indexOf(p.weapon) << 5) | (p.armor > 0 ? 128 : 0);
+const getFlags = (f) => ({ alive: !!(f & 1), onGround: !!(f & 2), sprinting: !!(f & 4), aiming: !!(f & 8), reloading: !!(f & 16), vest: !!(f & 128), weapon: ORDER[(f >> 5) & 3] ?? ORDER[0] });
 
 export function encodeSnapshot({ time, phase, wave, timer, remaining, players, zombies }) {
   const v = new DataView(new ArrayBuffer(HEAD + players.length * PLAYER + zombies.length * ZOMBIE));

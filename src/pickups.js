@@ -4,7 +4,7 @@ import { box, merge, sharedMaterial } from './lowpoly.js';
 let geo;
 const ringGeo = new THREE.RingGeometry(0.4, 0.5, 20).rotateX(-Math.PI / 2);
 const ringMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
-const RING = { ammo: ringMat('#ffc247'), med: ringMat('#ff5a4d') };
+const RING = { ammo: ringMat('#ffc247'), med: ringMat('#ff5a4d'), vest: ringMat('#5aa9ff') };
 
 /** Draws the drops in a list of { id, kind, x, y, z, t }. */
 export class PickupView {
@@ -17,6 +17,11 @@ export class PickupView {
       ]),
       med: merge([
         box(0.42, 0.28, 0.2, '#ece8de'), box(0.2, 0.06, 0.21, '#c62a22'), box(0.06, 0.2, 0.21, '#c62a22'), box(0.16, 0.05, 0.06, '#8b8779', { p: [0, 0.17, 0] }),
+      ]),
+      vest: merge([
+        box(0.42, 0.4, 0.2, '#2c3a55', { tx: 0.9 }), box(0.28, 0.22, 0.03, '#4a6190', { p: [0, 0.04, 0.115] }),
+        box(0.1, 0.09, 0.05, '#3d4f72', { p: [-0.12, -0.13, 0.12] }), box(0.1, 0.09, 0.05, '#3d4f72', { p: [0, -0.13, 0.12] }), box(0.1, 0.09, 0.05, '#3d4f72', { p: [0.12, -0.13, 0.12] }),
+        box(0.08, 0.14, 0.18, '#2c3a55', { p: [0.13, 0.25, 0] }), box(0.08, 0.14, 0.18, '#2c3a55', { p: [-0.13, 0.25, 0] }),
       ]),
     };
   }

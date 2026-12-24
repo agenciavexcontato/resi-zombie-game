@@ -44,6 +44,13 @@ export function playEvent(game, ev) {
       fx.burst(at(ev.p), { n: 22, color: '#a4e02c', speed: 4, size: 0.09 });
       audio.splash(_p);
       break;
+    case 'boom': {
+      fx.explosion(at(ev.p));
+      audio.boom(_p);
+      const d = Math.hypot(player.pos.x - ev.p[0], player.pos.z - ev.p[2]);
+      player.shakeAmt = Math.max(player.shakeAmt, clamp(1.1 - d / 22, 0, 0.9));
+      break;
+    }
     case 'puddle': fx.puddle(ev.p[0], ev.p[2], ev.r, ev.life); break;
     case 'wave':
       hud.banner(`Wave ${ev.n}`, HINTS[ev.n] ?? (ev.n % 5 === 0 ? 'Heavy horde' : `${ev.count} infected`));

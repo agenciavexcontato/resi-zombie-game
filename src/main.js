@@ -8,6 +8,8 @@ import { PickupView } from './pickups.js';
 import { playEvent } from './events.js';
 import { Lobby } from './lobby.js';
 import { ORDER } from './sim/weapons.js';
+import { Grenades } from './sim/grenades.js';
+import { GrenadeView } from './grenades.js';
 import { TYPE_NAMES } from './sim/types.js';
 import { Horde } from './sim/zombies.js';
 import { Waves } from './sim/waves.js';
@@ -112,12 +114,14 @@ class Game {
     this.weapons = new Weapons(this);
     this.zombieView = new ZombieView(this.scene);
     this.pickupView = new PickupView(this.scene);
+    this.grenadeView = new GrenadeView(this.scene);
     this.players = [this.player];
     this.strikeDelay = 0;
     this.horde = new Horde(this);
     this.waves = new Waves(this);
     this.pickups = new Pickups(this);
     this.acid = new Acid(this);
+    this.grenades = new Grenades(this);
     this.online = null;
     this.hud = new Hud(this);
     this.reset();
@@ -143,6 +147,8 @@ class Game {
     this.fx.clear();
     this.pickups.clear();
     this.acid.clear();
+    this.grenades.clear();
+    this.grenadeView.clear();
     this.zombieView.clear();
     this.pickupView.clear();
     this.waves.reset();
@@ -220,6 +226,12 @@ class Game {
     this.pickups.lootFrom(z, this.player);
   }
 
+  /** A grenade hurt someone. */
+  onBlast(by, kills) {
+    for (const { zombie, head } of kills) this.onKill(zombie, head);
+    this.weapons.landed(false, kills.length > 0);
+  }
+
   onPlayerDeath() {
     this.setState('dying');
     const newBest = this.score > this.best.score;
@@ -245,8 +257,9 @@ class Game {
       if (['Space', 'Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       input.keys.add(e.code);
-      const digit = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
+      const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
       if (digit) this.weapons.select(ORDER[digit[1] - 1]);
+      else if (e.code === 'KeyG') this.weapons.toss();
       else if (e.code === 'KeyR') this.weapons.reload();
       else if (e.code === 'KeyV') this.toggleView();
       else if (e.code === 'KeyF') this.torch.visible = !this.torch.visible;
@@ -335,9 +348,11 @@ class Game {
       this.waves.update(dt);
       this.horde.update(dt);
       this.pickups.update(dt);
+      this.grenades.update(dt);
       this.zombieView.sync(this.horde.list, this.time, dt);
     }
     this.pickupView.sync(this.live.pickups.list);
+    this.grenadeView.sync(this.live.grenades.list);
     this.fx.update(dt, this.world);
     if (!online) this.acid.update(dt);
     if (online) this.score = online.roster.find((r) => r.id === online.id)?.score ?? 0;

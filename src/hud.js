@@ -1,4 +1,5 @@
 import { ORDER, WEAPONS } from './sim/weapons.js';
+import { VEST } from './sim/pickups.js';
 import { Feed } from './feed.js';
 import { colorOf } from './teammate.js';
 
@@ -9,9 +10,12 @@ const DOT = { walker: '#ff6a4d', runner: '#ffb02e', bloater: '#b7f23c', flyer: '
 export class Hud {
   constructor(game) {
     this.game = game;
-    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar', 'team', 'board', 'boardTitle', 'boardRows', 'boardNet', 'lag'].map((k) => [k, $(k)]));
+    this.el = Object.fromEntries(['hud', 'hp', 'hpBar', 'stamina', 'vest', 'armor', 'scope', 'wave', 'waveNote', 'score', 'mag', 'reserve', 'slots', 'cross', 'marker', 'banner', 'bannerTitle', 'bannerNote', 'toast', 'warn', 'vignette', 'hurtDir', 'map', 'reloadBar', 'team', 'board', 'boardTitle', 'boardRows', 'boardNet', 'lag'].map((k) => [k, $(k)]));
     this.el.slots.innerHTML = ORDER.map((k, i) => `<li data-k="${k}"><kbd>${i + 1}</kbd>${WEAPONS[k].name}</li>`).join('');
     this.slotEls = [...this.el.slots.children];
+    this.nades = document.createElement('li');
+    this.nades.innerHTML = '<kbd>G</kbd>Grenade <b></b>';
+    this.el.slots.append(this.nades);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.map = this.el.map.getContext('2d');
     this.mapSize = 184;
@@ -61,6 +65,9 @@ export class Hud {
     this.el.hud.classList.toggle('low', hp <= 30);
     this.el.stamina.style.transform = `scaleX(${player.stamina})`;
 
+    this.el.vest.hidden = player.armor <= 0;
+    this.el.armor.style.transform = `scaleX(${player.armor / VEST.max})`;
+
     const fight = waves.phase === 'fight';
     const over = waves.phase === 'over';
     this.#text('wave', over ? `New game in ${Math.ceil(waves.timer)}` : fight ? `Wave ${waves.n}` : `Wave ${waves.n + 1} in ${Math.max(0, Math.ceil(waves.timer))}`);
@@ -77,6 +84,14 @@ export class Hud {
       s.classList.toggle('on', k === weapons.current);
       s.classList.toggle('dry', w.mag + w.reserve === 0);
     });
+    if (this.cache.nades !== weapons.grenades) {
+      this.cache.nades = weapons.grenades;
+      this.nades.lastElementChild.textContent = `× ${weapons.grenades}`;
+      this.nades.classList.toggle('dry', !weapons.grenades);
+    }
+    const scoped = weapons.scoped && player.aim > 0.8;
+    this.el.scope.hidden = !scoped;
+    this.el.cross.hidden = scoped;
     const r = weapons.reloading > 0 ? 1 - weapons.reloading / weapons.def.reload : 0;
     this.el.reloadBar.style.opacity = r > 0 ? 1 : 0;
     this.el.reloadBar.firstElementChild.style.transform = `scaleX(${r})`;
@@ -147,7 +162,7 @@ export class Hud {
       g.fillStyle = color; g.beginPath(); g.arc(player.pos.x + dx, player.pos.z + dz, r, 0, 7); g.fill();
       g.lineWidth = 0.35; g.strokeStyle = '#0b1018'; g.stroke();
     };
-    for (const p of pickups.list) dot(p.x, p.z, 1.1, p.kind === 'ammo' ? '#ffe08a' : '#ffffff');
+    for (const p of pickups.list) dot(p.x, p.z, 1.1, { ammo: '#ffe08a', med: '#ffffff', vest: '#5aa9ff' }[p.kind]);
     if (online) for (const m of online.team.values()) if (m.alive) dot(m.pos.x, m.pos.z, 1.8, colorOf(m.id));
     for (const z of zombies) if (z.state !== 'dead') dot(z.pos.x, z.pos.z, z.type === 'bloater' ? 2.2 : 1.5, DOT[z.type]);
     g.restore();

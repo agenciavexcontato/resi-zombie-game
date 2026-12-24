@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { playEvent } from './events.js';
 import { Teammate, textColorOf } from './teammate.js';
 import { Snapshots } from './sim/snapshots.js';
+import { flyGrenade } from './sim/grenades.js';
 import { TICK, VIEW_DELAY, decodeSnapshot, encodeMove } from './sim/protocol.js';
 
 const RECENT = 30_000; // ms of connection history shown in the score table
@@ -20,6 +21,7 @@ export class Online {
     this.queue = [];               // events waiting for the drawn moment to catch up with them
     this.zombies = [];
     this.pickups = { list: pickups.map(({ k, ...p }) => ({ ...p, kind: k })) };
+    this.grenades = { list: [] };
     this.waves = { n: 0, phase: 'break', timer: 0, remaining: 0 };
     this.roster = [];
     this.health = [];              // the last seconds of the connection, for the score table
@@ -76,13 +78,14 @@ export class Online {
     this.watching = null;
     if (why === 'revive') { weapons.restock(); game.hud.toast('You are back in the fight'); return; }
     weapons.reset();
-    if (why === 'restart') { this.queue = []; this.past.clear(); this.pickups.list = []; game.fx.clear(); }
+    if (why === 'restart') { this.queue = []; this.past.clear(); this.pickups.list = []; this.grenades.list = []; game.fx.clear(); }
   }
 
-  hurt({ n, hp, from, knock }) {
+  hurt({ n, hp, armor, from, knock }) {
     const { player, hud } = this.game;
     if (!player.alive) return;
     player.hp = hp;
+    player.armor = armor;
     player.feel(n, from && { x: from[0], y: from[1], z: from[2] }, knock);
     if (!player.alive) hud.banner('You are down', this.waves.phase === 'fight' ? 'You return when the wave is cleared' : '');
   }
@@ -98,7 +101,7 @@ export class Online {
         if (!mate) return; // this player's own shots are already on screen
         mate.fire(ev.w, _muzzle);
         for (const p of ev.to) fx.tracer(_muzzle, _to.fromArray(p));
-        fx.muzzleFlash(_muzzle, ev.w === 'shotgun' ? 1.4 : 0.8);
+        fx.muzzleFlash(_muzzle, ['shotgun', 'sniper'].includes(ev.w) ? 1.4 : 0.8);
         audio.shot(ev.w, mate.pos);
         break;
       }
@@ -109,6 +112,8 @@ export class Online {
       case 'over': hud.banner('The condo has fallen', `Your team reached wave ${ev.n}`); break;
       case 'drop': this.pickups.list.push({ id: ev.id, kind: ev.k, x: ev.p[0], y: ev.p[1], z: ev.p[2], t: 0 }); break;
       case 'gone': this.pickups.list = this.pickups.list.filter((p) => p.id !== ev.id); break;
+      case 'toss': this.grenades.list.push({ id: ev.id, pos: new THREE.Vector3(...ev.p), v: new THREE.Vector3(...ev.v), t: 0 }); break;
+      case 'boom': this.grenades.list = this.grenades.list.filter((g) => g.id !== ev.id); playEvent(game, ev); break;
       default: playEvent(game, ev);
     }
   }
@@ -125,6 +130,7 @@ export class Online {
     this.zombies = this.past.at(this.viewTime, 'zombies');
     game.zombieView.sync(this.zombies, this.viewTime, dt);
     for (const p of this.pickups.list) p.t += dt;
+    for (const g of this.grenades.list) flyGrenade(g, dt, game.world);
 
     const here = new Set();
     for (const s of this.past.at(this.viewTime, 'players')) {
@@ -152,6 +158,8 @@ export class Online {
     const round = (v) => v.toArray().map((n) => Math.round(n * 1e4) / 1e4);
     this.net.send({ t: 'shot', w: weapon, o: round(origin), d: round(dir), s: spread, seed, at: this.viewTime });
   }
+
+  toss(origin, dir) { this.net.send({ t: 'toss', o: origin.toArray(), d: dir.toArray() }); }
 
   /** While down, look over the shoulder of someone who is not. */
   spectate(camera) {

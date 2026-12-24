@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeSurvivor, poseSurvivor } from './survivor.js';
+import { VEST, soak } from './sim/pickups.js';
 import { describeSupply } from './sim/weapons.js';
 
 const RADIUS = 0.38, HEIGHT = 1.75, EYE = 1.62;
@@ -22,7 +23,7 @@ export class Player {
     this.safe = new THREE.Vector3();
     this.maxHp = 100;
     this.thirdPerson = false;
-    Object.assign(this, makeSurvivor()); // rig, gunMount
+    Object.assign(this, makeSurvivor()); // rig, gunMount, vest
     game.scene.add(this.rig.root);
   }
 
@@ -36,6 +37,7 @@ export class Player {
     this.yaw = Math.PI * 0.02;
     this.pitch = 0;
     this.hp = this.maxHp;
+    this.armor = 0;
     this.stamina = 1;
     this.onGround = true;
     this.air = 0;
@@ -56,13 +58,14 @@ export class Player {
   get alive() { return this.hp > 0; }
 
   look(dx, dy, sens) {
-    const k = sens * lerp(1, 0.6, this.aim);
+    const k = sens * lerp(1, this.game.weapons.scoped ? 0.2 : 0.6, this.aim);
     this.yaw -= dx * k;
     this.pitch = clamp(this.pitch - dy * k, -1.45, 1.45);
   }
 
   damage(amount, from, knock = 0) {
     if (!this.alive) return;
+    if (from) amount = soak(this, amount); // a vest does not help against acid underfoot
     this.hp = Math.max(0, this.hp - amount);
     this.feel(amount, from, knock);
     if (!this.alive) this.game.onPlayerDeath();
@@ -80,9 +83,10 @@ export class Player {
 
   collect(kind) {
     if (kind === 'med') this.heal(35);
+    else if (kind === 'vest') this.armor = Math.min(VEST.max, this.armor + VEST.gain);
     else this.game.weapons.resupply(kind);
     if (kind === 'wave') return; // the banner tells
-    this.game.hud.toast(kind === 'med' ? '+35 health' : describeSupply(kind));
+    this.game.hud.toast(kind === 'med' ? '+35 health' : kind === 'vest' ? `Vest: +${VEST.gain} armor` : describeSupply(kind));
     this.game.audio.pickup();
   }
 
@@ -125,6 +129,7 @@ export class Player {
     if (before * Math.sin(this.phase) < 0 && this.gait > 1) this.game.audio.step(this.sprinting);
 
     if (!this.alive) this.deadT += dt;
+    this.vest.visible = this.armor > 0;
     poseSurvivor(this.rig, this.gunMount, this);
   }
 
@@ -196,7 +201,8 @@ export class Player {
     this.camY = Math.abs(gap) > 1 ? this.pos.y - Math.sign(gap) : lerp(this.camY, this.pos.y, damp(this.onGround ? 16 : 40, dt));
     this.eye.set(this.pos.x, this.camY + EYE, this.pos.z);
 
-    const wantTP = this.thirdPerson || !this.alive;
+    const { scoped } = this.game.weapons;
+    const wantTP = (this.thirdPerson && !scoped) || !this.alive;
     this.tp = lerp(this.tp, wantTP ? 1 : 0, damp(13, dt));
     if (Math.abs(this.tp - (wantTP ? 1 : 0)) < 0.004) this.tp = wantTP ? 1 : 0;
 
@@ -220,7 +226,7 @@ export class Player {
       camera.position.addScaledVector(_cam, this.tpDist * this.tp);
     }
     this.rig.root.visible = this.tp * this.tpDist > 0.75;
-    const fov = lerp(75, 52, this.aim) + (this.sprinting ? 5 : 0);
+    const fov = lerp(75, scoped ? 13 : 52, this.aim) + (this.sprinting ? 5 : 0);
     camera.fov = lerp(camera.fov, fov, damp(12, dt));
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();

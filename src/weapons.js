@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { addStar, makeArm, makeGun, makeGunSet } from './guns.js';
-import { ORDER, SUPPLIES, WEAPONS, castShot, fireShot } from './sim/weapons.js';
+import { GRENADE, ORDER, SUPPLIES, WEAPONS, castShot, fireShot } from './sim/weapons.js';
 import { BLOOD } from './events.js';
 
 const HIP = {
-  pistol: [0.2, -0.2, -0.42], shotgun: [0.19, -0.2, -0.36], smg: [0.19, -0.2, -0.38],
+  pistol: [0.2, -0.2, -0.42], shotgun: [0.19, -0.2, -0.36], smg: [0.19, -0.2, -0.38], sniper: [0.19, -0.21, -0.34],
 };
-const SIGHT = { pistol: [0, -0.104, -0.4], shotgun: [0, -0.1, -0.3], smg: [0, -0.128, -0.36] };
+const SIGHT = { pistol: [0, -0.104, -0.4], shotgun: [0, -0.1, -0.3], smg: [0, -0.137, -0.42], sniper: [0, -0.125, -0.3] };
 
 const _o = new THREE.Vector3(), _dir = new THREE.Vector3(), _base = new THREE.Vector3(), _aim = new THREE.Vector3(), 
   _muzzle = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -42,15 +42,18 @@ export class Weapons {
     this.ammo = {};
     for (const k of ORDER) this.ammo[k] = { mag: WEAPONS[k].mag, reserve: WEAPONS[k].reserve };
     this.current = 'pistol';
+    this.grenades = GRENADE.start; this.tossCool = 0;
     this.cool = 0; this.reloading = 0; this.bloom = 0; this.raise = 0; this.kick = 0; this.flashT = 0; this.swayX = this.swayY = 0;
     this.latch = false;
   }
 
   get def() { return WEAPONS[this.current]; }
+  /** Looking through a telescopic sight. */
+  get scoped() { const p = this.game.player; return !!this.def.scope && this.reloading <= 0 && this.raise >= 1 && p.alive && this.game.input.aim; }
   get spread() {
     const p = this.game.player, d = this.def;
     const move = Math.min(1, p.gait / 5) * 0.014 + (p.onGround ? 0 : 0.03);
-    return (d.spread + this.bloom + (d.pellets > 1 ? move * 0.4 : move)) * lerp(1, d.pellets > 1 ? 0.75 : 0.35, p.aim);
+    return (d.spread + this.bloom + (d.pellets > 1 ? move * 0.4 : move)) * lerp(1, d.pellets > 1 ? 0.75 : d.scope ? 0.01 : 0.35, p.aim);
   }
 
   select(k) {
@@ -72,18 +75,39 @@ export class Weapons {
   }
 
   /** @param kind one of SUPPLIES */
-  resupply(kind) { for (const [k, n] of Object.entries(SUPPLIES[kind])) this.addAmmo(k, n); }
+  resupply(kind) {
+    for (const [k, n] of Object.entries(SUPPLIES[kind])) this.addAmmo(k, n);
+    this.grenades = Math.min(GRENADE.max, this.grenades + GRENADE.supply[kind]);
+  }
   /** At least a starting load, as the server grants after a respawn. */
   restock() {
     for (const k of ORDER) {
       const a = this.ammo[k], short = WEAPONS[k].mag + WEAPONS[k].reserve - a.mag - a.reserve;
       if (short > 0) a.reserve += short;
     }
+    this.grenades = Math.max(this.grenades, GRENADE.start);
     this.reloading = 0;
   }
   addAmmo(k, n) { const a = this.ammo[k]; a.reserve = Math.min(WEAPONS[k].max, a.reserve + n); }
 
+  /** Throws a grenade where the player looks. */
+  toss() {
+    const { game } = this, { player, camera } = game;
+    if (!player.alive || this.tossCool > 0) return;
+    if (this.grenades <= 0) { game.audio.click(0, 2600); game.hud.toast('No grenades left'); return; }
+    this.grenades--;
+    this.tossCool = GRENADE.rate;
+    this.raise = Math.min(this.raise, 0.35); // the gun drops while the other hand throws
+    this.cool = Math.max(this.cool, 0.3);
+    _dir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    _o.copy(player.eye);
+    if (game.online) game.online.toss(_o, _dir);
+    else game.grenades.toss(player, _o, _dir);
+    game.audio.toss();
+  }
+
   update(dt, input) {
+    this.tossCool -= dt;
     const d = this.def, a = this.ammo[this.current], p = this.game.player;
     this.cool -= dt;
     this.raise = Math.min(1, this.raise + dt * 4.5);
@@ -182,7 +206,7 @@ export class Weapons {
 
   #pose(dt) {
     const p = this.game.player, k = this.current, d = this.def;
-    this.view.visible = p.tp < 0.4 && p.alive;
+    this.view.visible = p.tp < 0.4 && p.alive && !(this.scoped && p.aim > 0.8);
     for (const n of ORDER) { this.fp[n].visible = n === k; this.tp[n].visible = n === k; }
     const g = this.fp[k], aim = p.aim * (this.reloading > 0 ? 0 : 1);
     const bob = Math.min(1, p.gait / 5) * (1 - aim * 0.85);
@@ -208,6 +232,7 @@ export class Weapons {
       if (k === 'pistol') s.z = Math.min(0.045, this.kick * 0.09);
       if (k === 'smg' && t > 0) s.y = -Math.sin(Math.min(1, t * 1.25) * Math.PI) * 0.22;
       if (k === 'shotgun') { const c = 1 - Math.max(0, this.cool) / d.rate; if (c > 0.38 && c < 0.85) s.z = Math.sin(((c - 0.38) / 0.47) * Math.PI) * 0.1; }
+      if (k === 'sniper') { const c = 1 - Math.max(0, this.cool) / d.rate; if (c > 0.3 && c < 0.8) s.z = Math.sin(((c - 0.3) / 0.5) * Math.PI) * 0.09; }
       const star = gun.userData.star;
       star.visible = this.flashT > 0;
       if (star.visible) { star.rotation.z = Math.random() * 3; star.scale.setScalar((d.pellets > 1 ? 1.6 : 1) * (0.8 + Math.random() * 0.5)); }

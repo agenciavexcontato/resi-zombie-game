@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { JACKETS } from './characters.js';
 import { makeGunSet } from './guns.js';
 import { makeSurvivor, poseSurvivor } from './survivor.js';
-import { ORDER } from './sim/weapons.js';
+import { ORDER, WEAPONS } from './sim/weapons.js';
 import { lerp } from './sim/util.js';
 
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -64,6 +64,7 @@ export class Teammate {
     this.recoil *= Math.exp(-dt * 11);
     this.deadT = s.alive ? 0 : this.deadT + dt;
     this.weapon = s.weapon;
+    this.vest.visible = s.vest;
     this.flashT -= dt;
     for (const k of ORDER) { this.guns[k].visible = k === s.weapon; this.guns[k].userData.star.visible = this.flashT > 0; }
     poseSurvivor(this.rig, this.gunMount, this);
@@ -76,7 +77,7 @@ export class Teammate {
 
   /** Shows a shot; returns where the muzzle is. */
   fire(weapon, out) {
-    this.recoil += weapon === 'shotgun' ? 1.9 : 0.4;
+    this.recoil += WEAPONS[weapon].kick;
     this.flashT = 0.05;
     return this.guns[weapon].userData.muzzle.getWorldPosition(out);
   }

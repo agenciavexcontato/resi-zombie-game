@@ -3,6 +3,7 @@ import { Horde } from '../src/sim/zombies.js';
 import { Waves } from '../src/sim/waves.js';
 import { Pickups } from '../src/sim/pickups.js';
 import { Acid } from '../src/sim/acid.js';
+import { Grenades } from '../src/sim/grenades.js';
 import { Snapshots } from '../src/sim/snapshots.js';
 import { hitTestStates } from '../src/sim/pose.js';
 import { fireShot } from '../src/sim/weapons.js';
@@ -36,6 +37,7 @@ export class Room {
     this.waves = new Waves(this, { firstBreak: FIRST_BREAK });
     this.pickups = new Pickups(this);
     this.acid = new Acid(this);
+    this.grenades = new Grenades(this);
   }
 
   get full() { return this.players.length >= MAX_PLAYERS; }
@@ -99,14 +101,30 @@ export class Room {
     this.emit({ e: 'shot', by: player.id, w: shot.weapon, to });
     if (!result) return;
     player.hits++;
-    for (const { zombie, head } of result.kills) {
+    this.#credit(player, shot.weapon, result.kills);
+    player.send({ t: 'mark', head: result.head, kill: result.kills.length > 0 });
+  }
+
+  toss(player, m) {
+    const throwing = !this.over && player.takeToss(m);
+    if (throwing) this.grenades.toss(player, throwing.origin, throwing.dir);
+  }
+
+  /** A grenade hurt someone. */
+  onBlast(player, kills) {
+    if (!this.players.includes(player)) return; // left while it was in the air
+    this.#credit(player, 'grenade', kills);
+    player.send({ t: 'mark', head: false, kill: kills.length > 0 });
+  }
+
+  #credit(player, weapon, kills) {
+    for (const { zombie, head } of kills) {
       player.kills++;
       if (head) player.heads++;
       player.score += Math.round(zombie.def.score * (head ? 1.5 : 1));
-      this.emit({ e: 'kill', by: player.id, name: player.name, w: shot.weapon, h: head ? 1 : 0, k: zombie.type });
+      this.emit({ e: 'kill', by: player.id, name: player.name, w: weapon, h: head ? 1 : 0, k: zombie.type });
       this.pickups.lootFrom(zombie, player);
     }
-    player.send({ t: 'mark', head: result.head, kill: result.kills.length > 0 });
   }
 
   onDown(player) {
@@ -133,7 +151,7 @@ export class Room {
 
   #restart() {
     this.over = false;
-    this.horde.clear(); this.acid.clear(); this.pickups.clear(); this.past.clear();
+    this.horde.clear(); this.acid.clear(); this.grenades.clear(); this.pickups.clear(); this.past.clear();
     this.waves.reset();
     this.events = [];
     for (const p of this.players) { p.newGame(); p.hp = 0; }
@@ -159,6 +177,7 @@ export class Room {
     this.horde.update(TICK);
     this.pickups.update(TICK);
     this.acid.update(TICK);
+    this.grenades.update(TICK);
 
     const { waves, horde, players, time } = this;
     this.past.push({ time, zombies: horde.list.map((z) => ({
