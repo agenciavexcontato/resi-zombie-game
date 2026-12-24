@@ -40,6 +40,15 @@ export const ball = (r, color, o = {}) => finish(new THREE.IcosahedronGeometry(r
 export const rock = (r, color, o = {}) => finish(new THREE.DodecahedronGeometry(r, 0), color, o);
 export const cone = (r, h, color, o = {}) => finish(new THREE.ConeGeometry(r, h, o.seg ?? 4), color, o);
 export const tube = (r0, r1, h, color, o = {}) => finish(new THREE.CylinderGeometry(r0, r1, h, o.seg ?? 6), color, o);
+/** Flat polygon seen from both sides; every corner must be visible from the first. */
+export function sheet(points, color, o = {}) {
+  const v = [];
+  for (let i = 1; i < points.length - 1; i++) v.push(...points[0], ...points[i], ...points[i + 1], ...points[0], ...points[i + 1], ...points[i]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return finish(g, color, o);
+}
 export const merge = (parts) => mergeGeometries(parts);
 
 export const makeMaterial = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });

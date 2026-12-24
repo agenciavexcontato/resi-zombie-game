@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, ball, rock, cone, merge, makeMaterial, sharedMaterial } from './lowpoly.js';
+import { box, ball, rock, cone, sheet, merge, makeMaterial, sharedMaterial } from './lowpoly.js';
 
 // Rig convention: feet at y=0, facing +Z. Limbs hang down -Y from their pivot, so a negative
 // rotation.x swings a limb forward, and a positive one leans the torso forward.
@@ -113,6 +113,49 @@ function bloaterParts(v) {
   };
 }
 
+function flyerParts(v) {
+  const skin = pick(['#8f8ba6', '#a3929c', '#7f929c'], v), raw = '#7d2742', bone = '#ddd2ba', claw = '#1d1714';
+  const web = pick(['#6b3350', '#5d3a62', '#74403f'], v), rags = pick(['#3a3547', '#4a3a34', '#2f3d42'], v);
+  const ribs = [], spine = [];
+  for (let i = 0; i < 4; i++) ribs.push(box(0.27 - i * 0.025, 0.022, 0.19, bone, { p: [0, 0.42 - i * 0.07, 0.015] }));
+  for (let i = 0; i < 4; i++) spine.push(cone(0.03, 0.13, bone, { p: [0, 0.12 + i * 0.13, -0.13], r: [-1.9, 0, 0] }));
+  // Wings hang along -Y like any arm, with the skin stretched towards the back (-Z).
+  const finger = (len, angle) => box(0.024, len, 0.024, skin, { p: [0, -Math.cos(angle) * len / 2, -Math.sin(angle) * len / 2], r: [angle, 0, 0], tx: 1.4 });
+  const upper = () => [
+    box(0.08, 0.56, 0.09, skin, { p: [0, -0.26, 0] }), box(0.09, 0.14, 0.1, raw, { p: [0, -0.2, 0] }),
+    sheet([[0, 0.02, 0], [0, -0.55, 0], [0, -0.57, -0.56], [0, -0.3, -0.42], [0, -0.04, -0.5]], web),
+  ];
+  return {
+    dims: { hip: 0.86, thigh: 0.36, torso: 0.56, shoulder: 0.17, legX: 0.09, arm: 0.55 },
+    eyes: { color: '#e79bff', x: 0.06, y: 0.16, z: 0.15, s: 0.045 },
+    torso: [
+      box(0.27, 0.32, 0.19, raw, { p: [0, 0.36, 0], tx: 1.25 }), box(0.16, 0.24, 0.13, skin, { p: [0, 0.1, 0] }),
+      box(0.38, 0.1, 0.18, skin, { p: [0, 0.5, -0.01] }), box(0.09, 0.14, 0.1, skin, { p: [0, 0.58, 0.02], r: [0.4, 0, 0] }),
+      ...ribs, ...spine,
+    ],
+    hips: [box(0.22, 0.16, 0.17, rags), box(0.16, 0.28, 0.03, rags, { p: [0.02, -0.16, -0.09], r: [0.15, 0, 0.1], tx: 1.3 })],
+    head: [
+      box(0.2, 0.22, 0.26, skin, { p: [0, 0.16, 0.01], tx: 1.12, tz: 0.85 }),
+      box(0.15, 0.05, 0.2, raw, { p: [0, -0.01, 0.08], r: [0.5, 0, 0] }),
+      ...[-0.055, 0.055].map((x) => cone(0.018, 0.1, bone, { p: [x, 0.02, 0.14], r: [Math.PI, 0, 0] })),
+      ...[-1, 1].map((s) => cone(0.055, 0.3, skin, { p: [s * 0.12, 0.33, -0.05], r: [-0.35, 0, -s * 0.45] })),
+      box(0.05, 0.05, 0.2, raw, { p: [-0.04, 0.27, -0.01] }),
+    ],
+    armL: upper(),
+    armR: upper(),
+    fore: [
+      finger(1.02, 0.05), finger(0.82, 0.82), cone(0.025, 0.14, claw, { p: [0, 0.05, 0.06], r: [1.1, 0, 0] }),
+      sheet([[0, 0, 0], [0, -1.0, -0.05], [0, -0.66, -0.26], [0, -0.56, -0.6], [0, -0.26, -0.4], [0, -0.02, -0.56]], web),
+    ],
+    thigh: [box(0.1, 0.36, 0.12, skin, { p: [0, -0.17, 0], tx: 1.2 })],
+    shin: [
+      box(0.065, 0.32, 0.07, skin, { p: [0, -0.15, 0] }), box(0.1, 0.05, 0.14, raw, { p: [0, -0.32, 0.03] }),
+      ...[-0.04, 0, 0.04].map((x) => cone(0.02, 0.17, claw, { p: [x, -0.39, 0.1], r: [Math.PI - 0.5, 0, 0] })),
+      cone(0.02, 0.12, claw, { p: [0, -0.38, -0.05], r: [Math.PI + 0.5, 0, 0] }),
+    ],
+  };
+}
+
 /** One jacket per player; the first is the single-player look. */
 export const JACKETS = ['#b5452f', '#2f6fb5', '#d19a2a', '#4f8f4a', '#7d4fa3', '#2f9a94', '#c2608c', '#8a8f98'];
 
@@ -140,8 +183,8 @@ function survivorParts(v) {
   };
 }
 
-const BUILDERS = { walker: walkerParts, runner: runnerParts, bloater: bloaterParts, survivor: survivorParts };
-const VARIANTS = { walker: 12, runner: 3, bloater: 2, survivor: JACKETS.length };
+const BUILDERS = { walker: walkerParts, runner: runnerParts, bloater: bloaterParts, flyer: flyerParts, survivor: survivorParts };
+const VARIANTS = { walker: 12, runner: 3, bloater: 2, flyer: 3, survivor: JACKETS.length };
 const cache = new Map();
 const eyeGeo = new THREE.BoxGeometry(1, 1, 1);
 const glowMats = new Map();

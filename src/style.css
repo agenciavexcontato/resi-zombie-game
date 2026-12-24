@@ -88,7 +88,7 @@ h3 { font-size: 20px; line-height: 1.2; }
 #feed li.old { opacity: 0; }
 #feed .who { font-weight: 700; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #feed svg { height: 12px; fill: var(--plaster); }
-#feed .walker { color: #ff8a72; } #feed .runner { color: #ffb02e; } #feed .bloater { color: #b7f23c; }
+#feed .walker { color: #ff8a72; } #feed .runner { color: #ffb02e; } #feed .bloater { color: #b7f23c; } #feed .flyer { color: #d79bff; }
 #feed .bad { color: #ff9a86; }
 #team { position: absolute; top: 92px; left: 28px; list-style: none; padding: 0; display: grid; gap: 4px; font-size: 14px; line-height: 1.2; }
 #team li { display: grid; grid-template-columns: 8.5em 54px; gap: 8px; align-items: center; }

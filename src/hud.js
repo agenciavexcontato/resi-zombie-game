@@ -4,7 +4,7 @@ import { colorOf } from './teammate.js';
 
 const $ = (id) => document.getElementById(id);
 const MAP_RADIUS = 42; // metres shown from the centre to the edge of the minimap
-const DOT = { walker: '#ff6a4d', runner: '#ffb02e', bloater: '#b7f23c' };
+const DOT = { walker: '#ff6a4d', runner: '#ffb02e', bloater: '#b7f23c', flyer: '#d79bff' };
 
 export class Hud {
   constructor(game) {

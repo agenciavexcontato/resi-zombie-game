@@ -122,10 +122,10 @@ export class Audio {
   groan(type, pos, dying = false) {
     if (!this.#ready('groan', dying ? 0.05 : 0.35)) return;
     const { ctx } = this;
-    const base = { walker: 95, runner: 210, bloater: 52 }[type] * (0.85 + Math.random() * 0.3);
+    const base = { walker: 95, runner: 210, bloater: 52, flyer: 330 }[type] * (0.85 + Math.random() * 0.3);
     const dur = dying ? 0.6 : 0.9 + Math.random() * 0.6;
     const out = this.#out(pos, type === 'bloater' ? 0.65 : 0.4);
-    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = type === 'runner' ? 1100 : 480; f1.Q.value = 2.2;
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = type === 'flyer' ? 1700 : type === 'runner' ? 1100 : 480; f1.Q.value = 2.2;
     f1.connect(out);
     for (const det of [1, 1.017]) {
       const o = this.#tone(f1, { dur, type: 'sawtooth', from: base * det * (dying ? 1.5 : 1), to: base * det * 0.62, vol: 0.5, attack: dying ? 0.02 : 0.18 });

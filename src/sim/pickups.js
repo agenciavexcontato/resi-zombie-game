@@ -11,7 +11,11 @@ export class Pickups {
 
   /** What a dead zombie leaves behind; a badly hurt killer is more likely to get a medkit. */
   lootFrom(zombie, killer) {
-    const { x, z } = zombie.pos, low = killer.hp < 45, roll = Math.random();
+    const { nav } = this.host.world;
+    let { x, z } = zombie.pos;
+    const c = zombie.def.flies ? nav.nearestOpen(x, z, 40) : -1; // it may have died over a roof
+    if (c >= 0 && c !== nav.index(x, z)) { x = nav.cellX(c); z = nav.cellZ(c); }
+    const low = killer.hp < 45, roll = Math.random();
     if (zombie.type === 'bloater') { this.drop('ammo', x, z); if (low) this.drop('med', x + 1, z); }
     else if (roll < (low ? 0.16 : 0.07)) this.drop('med', x, z);
     else if (roll < 0.3) this.drop('ammo', x, z);

@@ -16,7 +16,8 @@ export class Waves {
     const total = Math.round((6 + n * 3.2 + n ** 1.35 * 0.4) * crowd);
     const bloaters = n < 3 ? 0 : Math.round((Math.floor((n - 1) / 2) + (n % 5 === 0 ? 2 : 0)) * crowd);
     const runners = n < 2 ? 0 : Math.round(total * Math.min(0.45, 0.14 + n * 0.035));
-    const list = [...Array(bloaters).fill('bloater'), ...Array(runners).fill('runner')];
+    const flyers = n < 4 ? 0 : Math.round(Math.min(2 + Math.floor((n - 4) / 2), 8) * crowd);
+    const list = [...Array(bloaters).fill('bloater'), ...Array(runners).fill('runner'), ...Array(flyers).fill('flyer')];
     while (list.length < total) list.push('walker');
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[list[i], list[j]] = [list[j], list[i]]; }
     return list;

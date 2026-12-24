@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { clamp } from './sim/util.js';
 import { describeSupply } from './sim/weapons.js';
 
-export const BLOOD = { walker: '#7a1512', runner: '#a3201a', bloater: '#8fb52a' };
-const HINTS = { 1: 'Walkers: slow, and they claw up close', 2: 'Leapers: they crouch, then pounce', 3: 'Bloaters: dodge the acid, jump the slam' };
+export const BLOOD = { walker: '#7a1512', runner: '#a3201a', bloater: '#8fb52a', flyer: '#7d1f48' };
+const HINTS = { 1: 'Walkers: slow, and they claw up close', 2: 'Leapers: they crouch, then pounce', 3: 'Bloaters: dodge the acid, jump the slam', 4: 'Harpies: when one shrieks above you, move' };
 
 const _p = new THREE.Vector3(), _d = new THREE.Vector3();
 const at = (a, up = 0) => _p.set(a[0], a[1] + up, a[2]);
