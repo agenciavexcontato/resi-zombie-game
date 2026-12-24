@@ -1,20 +1,15 @@
 import * as THREE from 'three';
-import { makeGun, makeArm } from './guns.js';
-
-export const WEAPONS = {
-  pistol: { name: 'Pistol', damage: 36, pellets: 1, mag: 12, reserve: 36, max: 120, rate: 0.17, auto: false, reload: 1.2, spread: 0.006, bloom: 0.012, kick: 0.5, push: 1.6, range: 120 },
-  shotgun: { name: 'Shotgun', damage: 17, pellets: 9, mag: 6, reserve: 0, max: 48, rate: 0.85, auto: false, reload: 0.48, shells: true, spread: 0.05, bloom: 0.0, kick: 1.9, push: 1.3, range: 45 },
-  smg: { name: 'SMG', damage: 21, pellets: 1, mag: 32, reserve: 0, max: 256, rate: 0.078, auto: true, reload: 1.8, spread: 0.049, bloom: 0.007, kick: 0.32, push: 0.7, range: 90 },
-};
-export const ORDER = ['pistol', 'shotgun', 'smg'];
+import { addStar, makeArm, makeGun, makeGunSet } from './guns.js';
+import { AMMO_BOX, ORDER, WEAPONS, castShot, fireShot } from './sim/weapons.js';
+import { BLOOD } from './events.js';
 
 const HIP = {
   pistol: [0.2, -0.2, -0.42], shotgun: [0.19, -0.2, -0.36], smg: [0.19, -0.2, -0.38],
 };
 const SIGHT = { pistol: [0, -0.104, -0.4], shotgun: [0, -0.1, -0.3], smg: [0, -0.128, -0.36] };
 
-const _o = new THREE.Vector3(), _dir = new THREE.Vector3(), _base = new THREE.Vector3(), _aim = new THREE.Vector3(), _end = new THREE.Vector3(),
-  _muzzle = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _p = new THREE.Vector3();
+const _o = new THREE.Vector3(), _dir = new THREE.Vector3(), _base = new THREE.Vector3(), _aim = new THREE.Vector3(), 
+  _muzzle = new THREE.Vector3(), _p = new THREE.Vector3();
 const lerp = THREE.MathUtils.lerp;
 
 export class Weapons {
@@ -24,7 +19,8 @@ export class Weapons {
     this.view = new THREE.Group();
     this.view.scale.setScalar(0.35);
     game.camera.add(this.view);
-    this.fp = {}; this.tp = {};
+    this.fp = {};
+    this.tp = makeGunSet(game.player.gunMount);
     for (const k of ORDER) {
       const g = makeGun(k);
       const hand = makeArm(), support = makeArm();
@@ -36,16 +32,8 @@ export class Weapons {
       g.add(hand, support);
       if (k === 'pistol') hand.scale.setScalar(0.95);
       this.view.add(g);
+      addStar(g);
       this.fp[k] = g;
-      this.tp[k] = makeGun(k);
-      game.player.gunMount.add(this.tp[k]);
-    }
-    for (const g of [...Object.values(this.fp), ...Object.values(this.tp)]) {
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshBasicMaterial({ color: '#ffdf9a' }));
-      star.scale.set(1, 1, 2.2);
-      star.visible = false;
-      g.userData.muzzle.add(star);
-      g.userData.star = star;
     }
     this.reset();
   }
@@ -83,6 +71,16 @@ export class Weapons {
     this.game.audio.reload(this.current);
   }
 
+  /** An ammo box. */
+  resupply() { for (const [k, n] of Object.entries(AMMO_BOX)) this.addAmmo(k, n); }
+  /** At least a starting load, as the server grants after a respawn. */
+  restock() {
+    for (const k of ORDER) {
+      const a = this.ammo[k], short = WEAPONS[k].mag + WEAPONS[k].reserve - a.mag - a.reserve;
+      if (short > 0) a.reserve += short;
+    }
+    this.reloading = 0;
+  }
   addAmmo(k, n) { const a = this.ammo[k]; a.reserve = Math.min(WEAPONS[k].max, a.reserve + n); }
 
   update(dt, input) {
@@ -123,7 +121,7 @@ export class Weapons {
   }
 
   fire() {
-    const { game } = this, { camera, player, world, horde, fx, audio, hud } = game;
+    const { game } = this, { camera, player, world, zombieView, fx, audio } = game;
     const d = this.def;
     this.ammo[this.current].mag--;
     this.cool = d.rate;
@@ -136,7 +134,7 @@ export class Weapons {
     const skip = Math.max(0, _p.subVectors(player.eye, _o).dot(_dir));
     _o.addScaledVector(_dir, skip);
     const wall = world.raycast(_o, _dir, d.range);
-    const flesh = horde.hitTest(_o, _dir, wall ? wall.distance : d.range);
+    const flesh = zombieView.hitTest(_o, _dir, wall ? wall.distance : d.range);
     _aim.copy(_o).addScaledVector(_dir, flesh ? flesh.dist : wall ? wall.distance : d.range);
     _o.copy(player.eye);
     _base.subVectors(_aim, _o).normalize();
@@ -145,34 +143,25 @@ export class Weapons {
     const gun = player.tp > 0.5 ? this.tp[this.current] : this.fp[this.current];
     gun.userData.muzzle.getWorldPosition(_muzzle);
 
-    _u.set(0, 1, 0).cross(_base).normalize();
-    _w.crossVectors(_base, _u);
-    const spread = this.spread;
-    const hits = new Map();
-    for (let i = 0; i < d.pellets; i++) {
-      const r = spread * Math.sqrt(Math.random()), an = Math.random() * Math.PI * 2;
-      _dir.copy(_base).addScaledVector(_u, Math.cos(an) * r).addScaledVector(_w, Math.sin(an) * r).normalize();
-      const w = world.raycast(_o, _dir, d.range);
-      const z = horde.hitTest(_o, _dir, w ? w.distance : d.range);
-      const dist = z ? z.dist : w ? w.distance : d.range;
-      _end.copy(_o).addScaledVector(_dir, dist);
-      if (d.pellets === 1 || i % 2 === 0) fx.tracer(_muzzle, _end);
-      if (z) {
-        const falloff = d.pellets > 1 ? THREE.MathUtils.clamp(1.25 - dist / 26, 0.25, 1) : 1;
-        const killed = z.zombie.damage(d.damage * falloff, z.head, _dir, d.push, _end);
-        const h = hits.get(z.zombie) ?? { head: false, killed: false };
-        h.head ||= z.head; h.killed ||= killed;
-        hits.set(z.zombie, h);
-      } else if (w) {
-        fx.burst(_end, { n: d.pellets > 1 ? 2 : 4, color: '#cdbf9f', speed: 1.8, size: 0.04, life: 0.45 });
+    const shot = { weapon: this.current, origin: _o, dir: _base, spread: this.spread, seed: Math.floor(Math.random() * 2 ** 32) };
+    const hitTest = (o, dir, far) => zombieView.hitTest(o, dir, far);
+    const draw = ({ i, dir, end, hit, wall }) => {
+      if (i % 2 === 0) fx.tracer(_muzzle, end);
+      if (hit && game.online) { // the blow counts once the server says so, but should be felt now
+        fx.burst(end, { n: hit.head ? 9 : 5, color: BLOOD[hit.type], speed: 2.6, size: 0.055, dir });
+        zombieView.flash(hit.id);
+      } else if (!hit && wall) fx.burst(end, { n: d.pellets > 1 ? 2 : 4, color: '#cdbf9f', speed: 1.8, size: 0.04, life: 0.45 });
+    };
+    if (game.online) {
+      castShot(shot, world, hitTest, draw);
+      game.online.shoot(shot);
+    } else {
+      const result = fireShot(shot, world, hitTest, game.horde, player, draw);
+      if (result) {
+        game.stats.hits++;
+        for (const { zombie, head } of result.kills) game.onKill(zombie, head);
+        this.landed(result.head, result.kills.length > 0);
       }
-    }
-    if (hits.size) {
-      game.stats.hits++;
-      let head = false, kill = false;
-      for (const [z, h] of hits) { head ||= h.head; if (h.killed) { kill = true; game.onKill(z, h.head); } }
-      hud.hitmarker(head, kill);
-      audio.hit(head);
     }
 
     fx.muzzleFlash(_muzzle, d.pellets > 1 ? 1.7 : 1);
@@ -183,6 +172,12 @@ export class Weapons {
     player.pitch = Math.min(1.45, player.pitch + d.kick * 0.007);
     player.yaw += (Math.random() - 0.5) * d.kick * 0.008;
     audio.shot(this.current);
+  }
+
+  /** Feedback for a shot that hit. */
+  landed(head, kill) {
+    this.game.hud.hitmarker(head, kill);
+    this.game.audio.hit(head);
   }
 
   #pose(dt) {

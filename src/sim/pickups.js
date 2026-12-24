@@ -1,0 +1,33 @@
+const LIFE = 32; // seconds a drop stays on the ground
+
+export class Pickups {
+  constructor(host) { this.host = host; this.list = []; this.nextId = 0; }
+
+  drop(kind, x, z) {
+    const p = { id: ++this.nextId, kind, x, y: this.host.world.nav.heightAt(x, z), z, t: 0 };
+    this.list.push(p);
+    this.host.emit({ e: 'drop', id: p.id, k: kind, p: [x, p.y, z].map((v) => Math.round(v * 100) / 100) });
+  }
+
+  /** What a dead zombie leaves behind; a badly hurt killer is more likely to get a medkit. */
+  lootFrom(zombie, killer) {
+    const { x, z } = zombie.pos, low = killer.hp < 45, roll = Math.random();
+    if (zombie.type === 'bloater') { this.drop('ammo', x, z); if (low) this.drop('med', x + 1, z); }
+    else if (roll < (low ? 0.16 : 0.07)) this.drop('med', x, z);
+    else if (roll < 0.3) this.drop('ammo', x, z);
+  }
+
+  update(dt) {
+    this.list = this.list.filter((p) => {
+      p.t += dt;
+      const who = this.host.players.find((q) => q.alive && Math.hypot(q.pos.x - p.x, q.pos.z - p.z) < 1.15
+        && Math.abs(q.pos.y - p.y) < 1.8 && !(p.kind === 'med' && q.hp >= q.maxHp));
+      if (who) who.collect(p.kind);
+      if (!who && p.t < LIFE) return true;
+      this.host.emit({ e: 'gone', id: p.id });
+      return false;
+    });
+  }
+
+  clear() { this.list = []; }
+}

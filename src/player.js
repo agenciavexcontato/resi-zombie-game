@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Rig } from './characters.js';
+import { makeSurvivor, poseSurvivor } from './survivor.js';
 
 const RADIUS = 0.38, HEIGHT = 1.75, EYE = 1.62;
 const WALK = 4.7, SPRINT = 7.4, AIM = 2.9;
@@ -21,12 +21,8 @@ export class Player {
     this.safe = new THREE.Vector3();
     this.maxHp = 100;
     this.thirdPerson = false;
-    this.rig = new Rig('survivor', { ownMaterial: false });
+    Object.assign(this, makeSurvivor()); // rig, gunMount
     game.scene.add(this.rig.root);
-    this.gunMount = new THREE.Group();
-    this.gunMount.position.set(-0.3, 0.4, 0.42);
-    this.gunMount.rotation.y = Math.PI;
-    this.rig.torso.add(this.gunMount);
   }
 
   reset(x, z) {
@@ -67,14 +63,26 @@ export class Player {
   damage(amount, from, knock = 0) {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
+    this.feel(amount, from, knock);
+    if (!this.alive) this.game.onPlayerDeath();
+  }
+
+  /** What a blow does besides costing health. */
+  feel(amount, from, knock) {
     if (from && knock) this.knock.add(_d.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(knock));
     this.shakeAmt = Math.min(1, this.shakeAmt + amount / 45);
     this.game.audio.hurt();
     this.game.hud.hurt(from, amount);
-    if (!this.alive) this.game.onPlayerDeath();
   }
 
   heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
+
+  collect(kind) {
+    if (kind === 'med') this.heal(35);
+    else this.game.weapons.resupply();
+    this.game.hud.toast(kind === 'med' ? '+35 health' : '+4 shells, +16 SMG rounds, +8 pistol rounds');
+    this.game.audio.pickup();
+  }
 
   update(dt, input) {
     const ctl = this.alive ? input : { x: 0, z: 0 };
@@ -115,7 +123,7 @@ export class Player {
     if (before * Math.sin(this.phase) < 0 && this.gait > 1) this.game.audio.step(this.sprinting);
 
     if (!this.alive) this.deadT += dt;
-    this.#animate(dt);
+    poseSurvivor(this.rig, this.gunMount, this);
   }
 
   #step(dt) {
@@ -177,30 +185,7 @@ export class Player {
     const refuge = !inside && nav.nearestOpen(p.x, p.z, 5, true) < 0;
     this.outside = refuge ? this.outside + dt : 0;
     hud.warn(this.outside > 0.5 ? `Get back to the condo${this.outside < 5 ? ` · ${Math.ceil(5 - this.outside)}` : ''}` : '');
-    if (this.outside > 5) { this.outside -= 0.5; this.damage(6, null); }
-  }
-
-  #animate(dt) {
-    const r = this.rig;
-    const sw = Math.sin(this.phase), cw = Math.cos(this.phase), amt = clamp(this.gait / WALK, 0, 1.3);
-    r.root.position.set(this.pos.x, this.camY, this.pos.z);
-    r.root.rotation.set(0, this.yaw + Math.PI, 0);
-    const air = this.onGround || this.air < 0.1 ? 0 : 1;
-    r.legL.rotation.x = -sw * 0.75 * amt - air * 0.8; r.legR.rotation.x = sw * 0.75 * amt - air * 0.2;
-    r.shinL.rotation.x = Math.max(0, cw) * amt + air * 1.2; r.shinR.rotation.x = Math.max(0, -cw) * amt + air * 0.7;
-    r.hips.position.y = r.dims.hip - Math.abs(cw) * 0.04 * amt;
-    r.torso.rotation.set(0.08 + (this.sprinting ? 0.22 : 0) - this.pitch * 0.45, 0, 0);
-    r.head.rotation.set(-this.pitch * 0.45 - (this.sprinting ? 0.15 : 0), 0, 0);
-    this.gunMount.rotation.x = this.pitch * 0.55 + (this.sprinting ? -0.55 : 0) + this.recoil * 0.12;
-    const low = this.sprinting ? 0.45 : 0;
-    r.armR.rotation.set(-0.55 + low, 0, -0.05); r.foreR.rotation.set(-1.1, 0, 0);
-    r.armL.rotation.set(-1.2 + low, 0, -0.75); r.foreL.rotation.set(-0.35, 0, -0.5);
-    if (!this.alive) {
-      const k = clamp(this.deadT / 0.7, 0, 1);
-      r.root.rotation.x = -k * k * 1.5;
-      r.root.position.y += 0.15 * k;
-      r.armL.rotation.set(-0.4, 0, 0.9); r.armR.rotation.set(-0.3, 0, -0.9);
-    }
+    if (this.outside > 5 && !this.game.online) { this.outside -= 0.5; this.damage(6, null); } // online, the server does this
   }
 
   updateCamera(camera, dt) {

@@ -21,7 +21,9 @@
       <span id="waveNote"></span>
     </div>
     <div class="scorebox"><span>Score</span><strong id="score">0</strong></div>
+    <ul id="team" aria-label="Team"></ul>
     <canvas id="map" aria-hidden="true"></canvas>
+    <ul id="feed" aria-label="Kills"></ul>
 
     <div class="vitals">
       <strong id="hp">100</strong>
@@ -38,6 +40,10 @@
     <div id="banner"><strong id="bannerTitle"></strong><span id="bannerNote"></span></div>
     <div id="toast" role="status"></div>
     <div id="warn"></div>
+    <div id="board" hidden>
+      <h2 id="boardTitle"></h2>
+      <table><thead><tr><th>Player</th><th>Score</th><th>Kills</th><th>Headshots</th><th>Accuracy</th><th>Downs</th></tr></thead><tbody id="boardRows"></tbody></table>
+    </div>
   </section>
 
   <section class="screen" id="loading">
@@ -49,7 +55,7 @@
   <section class="screen" id="menu">
     <h1><span>Resi</span> <span>Game</span></h1>
     <p>The car park is quiet. It will not stay that way. Hold the condo for as many waves as you can.</p>
-    <div class="row"><button id="play" class="primary">Play</button><span id="best"></span></div>
+    <div class="row"><button id="play" class="primary">Play</button><button id="multi">Multiplayer</button><span id="best"></span></div>
     <div class="cols">
       <dl class="keys">
         <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
@@ -61,6 +67,7 @@
         <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Pistol, shotgun, SMG</dd></div>
         <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
         <div><dt><kbd>F</kbd></dt><dd>Flashlight</dd></div>
+        <div><dt><kbd>Tab</kbd></dt><dd>Scores (multiplayer)</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
       </dl>
       <form class="settings" onsubmit="return false">
@@ -71,9 +78,36 @@
     </div>
   </section>
 
+  <section class="screen" id="lobby">
+    <h2>Multiplayer</h2>
+    <p>Up to 16 players against one horde. The waves run on the server, so nobody can pause or skip them.</p>
+    <label class="field">Nickname<input id="nick" type="text" autocomplete="nickname" spellcheck="false" placeholder="Required to play" required></label>
+    <div class="cols">
+      <div class="panel">
+        <h3>New room</h3>
+        <label class="check"><input id="listed" type="checkbox" checked>Show it in the list of open rooms</label>
+        <button id="create" class="primary">Create room</button>
+      </div>
+      <form class="panel" id="joinForm">
+        <h3>Join with a code</h3>
+        <input id="code" type="text" autocomplete="off" spellcheck="false" aria-label="Room code" placeholder="ABCDE">
+        <button id="join" type="submit">Join room</button>
+      </form>
+      <div class="panel wide">
+        <h3>Open rooms</h3>
+        <ul id="rooms"></ul>
+        <span id="noRooms">None yet. Create the first one.</span>
+      </div>
+    </div>
+    <p id="lobbyStatus" role="status"></p>
+    <div class="row"><button id="lobbyBack">Back</button></div>
+  </section>
+
   <section class="screen" id="paused">
-    <h2>Paused</h2>
-    <div class="row"><button id="resume" class="primary">Resume</button><button id="quit">Quit to menu</button></div>
+    <h2 class="solo">Paused</h2>
+    <h2 class="online">Room <span id="pauseCode"></span></h2>
+    <p class="online">The game goes on while this menu is open.</p>
+    <div class="row"><button id="resume" class="primary">Resume</button><button id="invite" class="online">Copy invite link</button><button id="quit"></button></div>
     <form class="settings" onsubmit="return false">
       <label>Mouse sensitivity<input type="range" name="sens" min="0.2" max="3" step="0.05"></label>
       <label>Volume<input type="range" name="volume" min="0" max="1" step="0.05"></label>

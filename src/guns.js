@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, tube, merge, sharedMaterial } from './lowpoly.js';
+import { ORDER } from './sim/weapons.js';
 
 // Guns point down -Z with the grip near the origin.
 const STEEL = '#3b4048', DARK = '#1e2126', WOOD = '#7a4a26', LIGHT = '#6a727c';
@@ -60,4 +61,21 @@ export function makeArm() {
     box(0.1, 0.1, 0.42, '#b5452f', { p: [0, -0.005, 0.29], }),
   ]);
   return new THREE.Mesh(armGeo, sharedMaterial);
+}
+
+const starGeo = new THREE.OctahedronGeometry(0.07, 0), starMat = new THREE.MeshBasicMaterial({ color: '#ffdf9a' });
+/** The burst of light at the muzzle, hidden until the gun fires. */
+export function addStar(gun) {
+  const star = new THREE.Mesh(starGeo, starMat);
+  star.scale.set(1, 1, 2.2);
+  star.visible = false;
+  gun.userData.muzzle.add(star);
+  gun.userData.star = star;
+}
+
+/** Every weapon at once in a character's hands, to be shown one at a time. */
+export function makeGunSet(mount) {
+  const set = {};
+  for (const k of ORDER) { set[k] = makeGun(k); addStar(set[k]); mount.add(set[k]); }
+  return set;
 }

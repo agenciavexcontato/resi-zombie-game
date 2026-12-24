@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
+import { loadMap } from '../server/map.js';
+import { Room } from '../server/room.js';
+import { TICK } from '../src/sim/protocol.js';
+
+let map;
+before(async () => { map = await loadMap(new URL('../condo.glb', import.meta.url)); });
+
+/** A room without a network: messages end up in `inbox`, decoded unless they are snapshots. */
+function setup(names = ['Ana']) {
+  const room = new Room({ code: 'TEST2', open: true, map });
+  const people = names.map((name) => {
+    const inbox = [];
+    const player = room.join(name, (m) => { if (!(m instanceof ArrayBuffer)) inbox.push(typeof m === 'string' ? JSON.parse(m) : JSON.parse(JSON.stringify(m))); });
+    player.kick = (why) => { player.kicked = why; room.leave(player); };
+    return { player, inbox, events: () => inbox.filter((m) => m.t === 'ev').flatMap((m) => m.ev) };
+  });
+  return { room, people };
+}
+const run = (room, seconds, each) => { for (let t = 0; t < seconds; t += TICK) { each?.(); room.tick(); } };
+const moveTo = (p, pos, over = {}) => p.move({ seq: p.seq, pos, yaw: Math.random(), pitch: 0, onGround: true, weapon: 'pistol', ...over });
+const shotAt = (room, p, z, over = {}) => ({ w: 'pistol', o: p.eye.toArray(), d: z.pos.clone().setY(z.pos.y + 1.1).sub(p.eye).normalize().toArray(), s: 0, seed: 1, at: room.time, ...over });
+/** A zombie standing three metres in front of a player, in plain view. */
+function target(room, p, type = 'walker') {
+  const { nav } = room.world;
+  for (let a = 0; a < 6.3; a += 0.3) {
+    const x = p.pos.x + Math.cos(a) * 3, z = p.pos.z + Math.sin(a) * 3;
+    if (!nav.canStand(x, z, p.pos.y) || Math.abs(nav.heightAt(x, z) - p.pos.y) > 0.3) continue;
+    const zombie = room.horde.spawn(type, x, z, 1);
+    if (room.world.hasLineOfSight(p.eye, zombie.pos.clone().setY(zombie.pos.y + 1.1))) return zombie;
+    room.horde.clear();
+  }
+  throw new Error('no free spot for a target');
+}
+
+test('the first wave starts by itself after the countdown and hunts the players', () => {
+  const { room, people: [a] } = setup();
+  run(room, 19);
+  assert.equal(room.waves.phase, 'break');
+  run(room, 2);
+  assert.equal(room.waves.phase, 'fight');
+  assert.ok(a.events().some((e) => e.e === 'wave' && e.n === 1));
+  run(room, 60);
+  assert.ok(a.inbox.some((m) => m.t === 'hurt'), 'a player who stands still gets hurt');
+});
+
+test('when everyone is down the scores stay up, then a new game begins', () => {
+  const { room, people: [a, b] } = setup(['Ana', 'Bia']);
+  a.player.damage(200, null);
+  assert.equal(room.over, false, 'one player is still standing');
+  b.player.damage(200, null);
+  assert.equal(room.over, true);
+  run(room, 12.5);
+  assert.equal(room.over, false);
+  assert.ok(a.player.alive && b.player.alive);
+  assert.equal(a.inbox.filter((m) => m.t === 'place').at(-1).why, 'restart');
+});
+
+test('the fallen return when the wave is cleared', () => {
+  const { room, people: [a, b] } = setup(['Ana', 'Bia']);
+  run(room, 21);
+  a.player.damage(200, null);
+  room.waves.queue = [];
+  room.horde.clear();
+  room.tick();
+  assert.equal(room.waves.phase, 'break');
+  assert.ok(a.player.alive);
+  assert.equal(a.inbox.filter((m) => m.t === 'place').at(-1).why, 'revive');
+  assert.equal(b.player.score, 250);
+});
+
+test('a kill is scored and reaches everyone\'s kill feed', () => {
+  const { room, people: [a, b] } = setup(['Ana', 'Bia']);
+  const z = target(room, a.player);
+  room.tick();
+  for (let i = 0; i < 5 && z.alive; i++) { room.shoot(a.player, shotAt(room, a.player, z)); run(room, 0.2); }
+  assert.equal(z.alive, false);
+  assert.equal(a.player.kills, 1);
+  assert.ok(a.player.score >= 100);
+  assert.ok(a.inbox.some((m) => m.t === 'mark' && m.kill));
+  const kill = b.events().find((e) => e.e === 'kill');
+  assert.deepEqual([kill.name, kill.w, kill.k], ['Ana', 'pistol', 'walker']);
+});
+
+test('a shot is judged by what the player saw when they fired', () => {
+  const { room, people: [a] } = setup();
+  const z = target(room, a.player);
+  z.set('chase'); // out of the ground
+  z.cooldown = 9;
+  room.tick();
+  const shot = shotAt(room, a.player, z), hp = z.hp;
+  const away = z.pos.clone().sub(a.player.pos).setY(0).normalize();
+  for (let i = 0; i < 4; i++) { room.tick(); z.pos.x += -away.z * 0.8; z.pos.z += away.x * 0.8; }
+  room.past.last.zombies[0].pos.copy(z.pos);
+  a.player.eye.copy(a.player.pos).setY(a.player.pos.y + 1.62);
+  room.shoot(a.player, { ...shot, at: room.time });
+  assert.equal(z.hp, hp, 'aimed at the present, the shot misses');
+  room.shoot(a.player, shot);
+  assert.ok(z.hp < hp, 'aimed at the past, it hits');
+});
+
+test('rate of fire, ammunition and bad input are enforced', () => {
+  const { room, people: [{ player }] } = setup();
+  const z = target(room, player, 'bloater');
+  z.hp = 1e9;
+  room.tick();
+  for (let i = 0; i < 50; i++) room.shoot(player, shotAt(room, player, z));
+  assert.ok(player.shots <= 3, `${player.shots} pistol shots went off at once`);
+  for (const bad of [{ w: 'cannon' }, { w: 'constructor' }, { o: [0, 500, 0] }, { o: [NaN, 0, 0] }, { d: null }, { s: 'x' }, { seed: 1.5 }, { at: null }]) {
+    run(room, 0.5);
+    const before = player.shots;
+    room.shoot(player, shotAt(room, player, z, bad));
+    assert.equal(player.shots, before, JSON.stringify(bad));
+  }
+  player.ammo.pistol = 0;
+  const before = player.shots;
+  room.shoot(player, shotAt(room, player, z));
+  assert.equal(player.shots, before);
+});
+
+test('players can run but not teleport, and stale positions are ignored', () => {
+  const { room, people: [{ player, inbox }] } = setup();
+  run(room, 1);
+  const start = player.pos.clone();
+  moveTo(player, { x: start.x + 0.4, y: start.y, z: start.z });
+  assert.ok(Math.abs(player.pos.x - start.x - 0.4) < 1e-9);
+  const seq = player.seq;
+  moveTo(player, { x: start.x + 60, y: start.y, z: start.z });
+  assert.ok(player.pos.x < start.x + 1);
+  assert.equal(inbox.at(-1).why, 'fix');
+  player.move({ seq, pos: { x: start.x, y: start.y, z: start.z }, yaw: 0, pitch: 0, weapon: 'pistol' });
+  assert.notEqual(player.pos.x, start.x);
+});
+
+test('equal nicknames are told apart', () => {
+  const { people } = setup(['Ana', 'ana', 'Ana']);
+  assert.deepEqual(people.map((p) => p.player.name), ['Ana', 'ana (2)', 'Ana (3)']);
+});
+
+test('someone who does nothing for three minutes is removed', () => {
+  const { room, people: [a] } = setup();
+  room.waves.update = () => {};
+  run(room, 181);
+  assert.equal(a.player.kicked, 'idle');
+  assert.equal(room.players.length, 0);
+});
+
+test('zombies go for the nearest player', () => {
+  const { room, people: [a, b] } = setup(['Ana', 'Bia']);
+  const { nav } = room.world;
+  const far = nav.spawnCells.find((c) => Math.hypot(nav.cellX(c) - a.player.pos.x, nav.cellZ(c) - a.player.pos.z) > 40);
+  b.player.pos.set(nav.cellX(far), nav.ground[far], nav.cellZ(far));
+  const z = room.horde.spawn('walker', b.player.pos.x + 1, b.player.pos.z, 1);
+  assert.equal(z.target, b.player);
+  room.leave(b.player);
+  room.tick();
+  assert.equal(z.target, a.player);
+});

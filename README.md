@@ -5,25 +5,47 @@ Low-poly, wave-based zombie shooter in three.js, set in the condo from `condo.gl
     npm install
     npm start        # opens the game in the browser
     npm run build    # static build in dist/
+    npm test         # game rules and multiplayer server
+
+For multiplayer on your own machine, run `npm run server` in a second terminal. Then choose
+Multiplayer in the menu, pick a nickname and create a room.
 
 Controls: WASD move, Shift sprint, Space jump, mouse aim, left click shoot, right click aim,
 1/2/3 or wheel to change weapon, R reload, V first/third person, F flashlight, Enter start the
-next wave early, Esc pause.
+next wave early (single player), Tab scores (multiplayer), Esc pause.
 
 ## Where to tune things
 
 | What | File |
 | --- | --- |
-| Weapon damage, magazines, fire rate, spread | `WEAPONS` in `src/weapons.js` |
-| Zombie health, speed, score | `TYPES` in `src/zombies.js` |
-| Zombie attacks | the `switch` in `Zombie.update`, `src/zombies.js` |
+| Weapon damage, magazines, fire rate, spread | `WEAPONS` in `src/sim/weapons.js` |
+| Zombie health, speed, score | `TYPES` in `src/sim/types.js` |
+| Zombie attacks | the `switch` in `Zombie.update`, `src/sim/zombies.js` |
 | Zombie and player looks | `src/characters.js` |
-| Wave size and mix | `Waves.roster` in `src/waves.js` |
+| Wave size and mix, also per number of players | `Waves.roster` and `Waves.start` in `src/sim/waves.js` |
 | Light, fog, flashlight | `#light` in `src/main.js` |
+| Multiplayer countdown, time between games, idle limit | the constants at the top of `server/room.js` |
 
 The map is only ever read from `condo.glb`. Collision, zombie pathfinding, spawn points and the
 minimap are computed from its triangles when the game loads, so a new export of the model
 works without changes as long as it keeps the same position and scale.
+
+## Multiplayer
+
+Rooms hold up to 16 players. `src/sim/` has the rules of the game without any rendering: single
+player runs them in the browser, and `server/` runs the same files in Node.js.
+
+- The server decides zombies, waves, damage, health, pickups and scores. Nobody can pause it or
+  skip the countdown, because no message for that exists.
+- Players move themselves, so controls feel immediate. The server rejects impossible movement. It
+  does not try to detect every cheat, such as walking through a wall.
+- Shots are checked against where the zombies were on the shooter's screen.
+- Whoever goes down watches a teammate until the wave is cleared. When everyone is down the scores
+  are shown, and a new game starts.
+- After three minutes without moving the mouse or shooting, a player is removed from the room.
+
+Hosting it on AWS is described in [infra/README.md](infra/README.md). `npm run loadtest -- 4 16`
+fills a local server with 4 rooms of 16 bots.
 
 Prompt inicial: 
 

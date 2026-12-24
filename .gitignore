@@ -1,1 +1,6 @@
 node_modules
+dist
+dist-server
+release.tar.gz
+.env*
+*.pem

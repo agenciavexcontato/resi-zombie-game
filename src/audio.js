@@ -84,14 +84,15 @@ export class Audio {
     return true;
   }
 
-  shot(kind) {
-    if (!this.#ready('shot')) return;
-    const o = this.#out(null, { pistol: 0.5, shotgun: 0.8, smg: 0.36 }[kind]);
+  /** @param pos where a teammate fired; leave out for the player's own gun */
+  shot(kind, pos = null) {
+    if (!this.#ready(pos ? 'theirs' : 'shot', pos ? 0.03 : 0)) return;
+    const o = this.#out(pos, { pistol: 0.5, shotgun: 0.8, smg: 0.36 }[kind], 75);
     const k = { pistol: [0.16, 5200, 190], shotgun: [0.38, 3400, 120], smg: [0.1, 6200, 230] }[kind];
     this.#hiss(o, { dur: k[0], vol: 1, from: k[1], to: 260 });
     this.#hiss(o, { dur: k[0] * 3.2, vol: 0.16, from: 900, to: 120 }); // echo off the buildings
     this.#tone(o, { dur: k[0] * 0.8, vol: 0.9, from: k[2], to: 42 });
-    if (kind === 'shotgun') { this.click(0.36, 1400); this.click(0.52, 1900); }
+    if (kind === 'shotgun' && !pos) { this.click(0.36, 1400); this.click(0.52, 1900); }
   }
   click(t = 0, hz = 2200, vol = 0.16) {
     if (!this.ctx) return;

@@ -2,9 +2,17 @@ import * as THREE from 'three';
 import './style.css';
 import { World } from './world.js';
 import { Player } from './player.js';
-import { Weapons, ORDER } from './weapons.js';
-import { Horde, TYPES } from './zombies.js';
-import { Waves, Pickups } from './waves.js';
+import { Weapons } from './weapons.js';
+import { ZombieView } from './zombies.js';
+import { PickupView } from './pickups.js';
+import { playEvent } from './events.js';
+import { Lobby } from './lobby.js';
+import { ORDER } from './sim/weapons.js';
+import { TYPE_NAMES } from './sim/types.js';
+import { Horde } from './sim/zombies.js';
+import { Waves } from './sim/waves.js';
+import { Pickups } from './sim/pickups.js';
+import { Acid } from './sim/acid.js';
 import { Effects } from './effects.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
@@ -15,6 +23,10 @@ const store = {
   set(k, v) { try { localStorage.setItem(`resi.${k}`, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
+/**
+ * The page. In single player it also runs the simulation (it is the `host` that src/sim expects);
+ * in multiplayer `online` stands in for that and the rules run on the server.
+ */
 class Game {
   constructor() {
     this.settings = { sens: 1, volume: 0.7, quality: 'high', ...store.get('settings', {}) };
@@ -89,9 +101,7 @@ class Game {
     this.world = new World(this.scene);
     await this.world.load(this.renderer, (p) => { $('loadBar').style.transform = `scaleX(${p})`; });
     this.resize();
-    const nav = this.world.nav;
-    this.home = nav.nearestOpen(-3, 16);
-    nav.setHome(nav.cellX(this.home), nav.cellZ(this.home));
+    const { nav } = this.world;
 
     this.audio = new Audio();
     this.audio.volume = this.settings.volume;
@@ -99,33 +109,44 @@ class Game {
     this.player = new Player(this);
     this.player.thirdPerson = store.get('third', false);
     this.weapons = new Weapons(this);
+    this.zombieView = new ZombieView(this.scene);
+    this.pickupView = new PickupView(this.scene);
+    this.players = [this.player];
+    this.strikeDelay = 0;
     this.horde = new Horde(this);
     this.waves = new Waves(this);
     this.pickups = new Pickups(this);
+    this.acid = new Acid(this);
+    this.online = null;
     this.hud = new Hud(this);
     this.reset();
 
     // Draw one of everything now, so nothing stutters when it first appears.
-    for (const t of Object.keys(TYPES)) this.horde.spawn(t, this.player.pos.x, this.player.pos.z - 6, 1);
+    for (const t of TYPE_NAMES) this.horde.spawn(t, this.player.pos.x, this.player.pos.z - 6, 1);
+    this.zombieView.sync(this.horde.list, 0, 0);
     await this.renderer.compileAsync(this.scene, this.camera);
-    this.horde.clear();
-    this.fx.clear();
+    this.reset();
 
+    this.lobby = new Lobby(this, store);
     this.#bind();
-    this.setState('menu');
+    if (Lobby.invited) this.lobby.show(Lobby.invited);
+    else this.setState('menu');
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
   reset() {
-    const nav = this.world.nav;
+    const { nav, home } = this.world;
     this.score = 0;
     this.stats = { shots: 0, hits: 0, kills: 0, heads: 0 };
     this.horde.clear();
     this.fx.clear();
     this.pickups.clear();
+    this.acid.clear();
+    this.zombieView.clear();
+    this.pickupView.clear();
     this.waves.reset();
     this.weapons.reset();
-    this.player.reset(nav.cellX(this.home), nav.cellZ(this.home));
+    this.player.reset(nav.cellX(home), nav.cellZ(home));
     this.fieldT = 0;
     this.hud.reset();
     this.input.keys.clear();
@@ -138,7 +159,33 @@ class Game {
     this.hud?.show(s === 'playing' || s === 'paused' || s === 'dying');
     $('best').textContent = this.best.score ? `Best: ${this.best.score.toLocaleString('en-US')} points, wave ${this.best.wave}` : '';
     if (s !== 'playing') { this.input.keys.clear(); this.input.fire = this.input.aim = false; }
-    if (this.audio) this.audio.pause(s === 'paused');
+    if (this.audio) this.audio.pause(s === 'paused' && !this.online);
+  }
+
+  /** What is on screen: this page's own game, or the server's. */
+  get live() { return this.online ?? this; }
+  get zombies() { return this.horde.list; }
+
+  enterOnline(online) {
+    this.online?.dispose();
+    this.reset();
+    this.online = online;
+    document.body.dataset.online = '';
+    $('pauseCode').textContent = online.code;
+    $('quit').textContent = 'Leave room';
+    this.play(false);
+    this.hud.feed.note(`Room ${online.code}`);
+  }
+
+  exitOnline() {
+    if (!this.online) return;
+    this.online.dispose();
+    this.online = null;
+    delete document.body.dataset.online;
+    $('quit').textContent = 'Quit to menu';
+    this.reset();
+    document.exitPointerLock();
+    this.setState('lobby');
   }
 
   play(fresh) {
@@ -155,18 +202,21 @@ class Game {
   }
   get locked() { return document.pointerLockElement === this.renderer.domElement; }
 
+  // ---- what the simulation asks of its host
+
+  emit(ev) { playEvent(this, ev); }
+
+  onWaveCleared(n) {
+    this.player.heal(25);
+    this.score += n * 250;
+  }
+
   onKill(z, head) {
     this.stats.kills++;
     if (head) this.stats.heads++;
     this.score += Math.round(z.def.score * (head ? 1.5 : 1));
-    const low = this.player.hp < 45;
-    const roll = Math.random();
-    if (z.type === 'bloater') { this.pickups.drop('ammo', z.pos.x, z.pos.z); if (low) this.pickups.drop('med', z.pos.x + 1, z.pos.z); }
-    else if (roll < (low ? 0.16 : 0.07)) this.pickups.drop('med', z.pos.x, z.pos.z);
-    else if (roll < 0.3) this.pickups.drop('ammo', z.pos.x, z.pos.z);
+    this.pickups.lootFrom(z, this.player);
   }
-
-  shake(n) { this.player.shakeAmt = Math.max(this.player.shakeAmt, n); }
 
   onPlayerDeath() {
     this.setState('dying');
@@ -198,7 +248,7 @@ class Game {
       else if (e.code === 'KeyR') this.weapons.reload();
       else if (e.code === 'KeyV') this.toggleView();
       else if (e.code === 'KeyF') this.torch.visible = !this.torch.visible;
-      else if (e.code === 'Enter') this.waves.skip();
+      else if (e.code === 'Enter' && !this.online) this.waves.skip(); // online, the countdown belongs to the server
     });
     addEventListener('keyup', (e) => input.keys.delete(e.code));
     addEventListener('blur', () => { if (this.state === 'playing') { this.setState('paused'); document.exitPointerLock(); } });
@@ -207,6 +257,7 @@ class Game {
     el.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
       if (!this.locked) { this.lock(0); return; }
+      if (e.button === 0 && this.online && !this.player.alive) { this.online.watchNext(); return; }
       if (e.button === 0) input.fire = true;
       if (e.button === 2) input.aim = true;
     });
@@ -223,7 +274,12 @@ class Game {
 
     $('play').onclick = $('again').onclick = () => this.play(true);
     $('resume').onclick = () => this.play(false);
-    $('quit').onclick = $('toMenu').onclick = () => { this.reset(); this.setState('menu'); this.audio.pause(true); };
+    $('multi').onclick = () => this.lobby.show();
+    $('quit').textContent = 'Quit to menu';
+    $('quit').onclick = $('toMenu').onclick = () => {
+      if (this.online) { this.online.leave(); this.exitOnline(); return; }
+      this.reset(); this.setState('menu'); this.audio.pause(true);
+    };
 
     const s = this.settings;
     for (const root of document.querySelectorAll('.settings')) {
@@ -256,27 +312,38 @@ class Game {
   }
 
   step(dt) {
+    const input = this.readInput(), p = this.player, { online } = this;
     this.time += dt;
-    const input = this.readInput(), p = this.player;
-    this.fieldT -= dt;
-    if (this.fieldT <= 0) { this.fieldT = 0.25; this.world.nav.updateField(p.pos.x, p.pos.z); }
+    if (online) online.update(dt);
+    else {
+      this.fieldT -= dt;
+      if (this.fieldT <= 0) { this.fieldT = 0.25; this.world.nav.updateField([p.pos]); }
+    }
     p.update(dt, input);
     p.updateCamera(this.camera, dt);
-    this.audio.setListener(p.pos, p.yaw);
+    if (online) {
+      online.report(dt);
+      if (!p.alive) online.spectate(this.camera);
+    }
+    this.audio.setListener(p.alive ? p.pos : this.camera.position, p.yaw);
     this.weapons.update(dt, input);
-    this.waves.update(dt);
-    this.horde.update(dt);
-    this.pickups.update(dt);
-    this.fx.update(dt, this.world, p.pos);
-    this.acidT = (this.acidT ?? 0) - dt;
-    if (this.acidT <= 0 && p.alive && this.fx.inAcid(p.pos)) { this.acidT = 0.5; p.damage(5, null); }
+    if (!online) {
+      this.waves.update(dt);
+      this.horde.update(dt);
+      this.pickups.update(dt);
+      this.zombieView.sync(this.horde.list, this.time, dt);
+    }
+    this.pickupView.sync(this.live.pickups.list);
+    this.fx.update(dt, this.world);
+    if (!online) this.acid.update(dt);
+    if (online) this.score = online.roster.find((r) => r.id === online.id)?.score ?? 0;
     this.hud.update(dt);
   }
 
   frame(now) {
     const dt = Math.min(0.05, (now - (this.lastT ?? now)) / 1000);
     this.lastT = now;
-    if (this.state === 'playing' || this.state === 'dying') { if (dt > 0) this.step(dt); }
+    if (this.online || this.state === 'playing' || this.state === 'dying') { if (dt > 0) this.step(dt); }
     else if (this.state !== 'paused') { // slow flight around the condo behind the menus
       this.time += dt;
       const a = this.time * 0.045 + 0.6;
@@ -287,7 +354,7 @@ class Game {
       this.weapons.view.visible = false;
       this.player.rig.root.visible = false;
     }
-    const f = this.state === 'menu' || this.state === 'over' ? this.camera.position.clone().multiplyScalar(0.3).setY(0) : this.player.pos;
+    const f = ['menu', 'lobby', 'over'].includes(this.state) ? this.camera.position.clone().multiplyScalar(0.3).setY(0) : this.player.pos;
     // Snap to shadow texels, otherwise shadow edges crawl as the player walks.
     const snap = (v) => Math.round(v * 24) / 24;
     this.moon.target.position.set(snap(f.x), 0, snap(f.z));

@@ -93,11 +93,16 @@ export class Effects {
     }
   }
 
-  throwAcid(from, velocity, gravity, onLand) {
+  /** Acid in flight. It stops at the first wall; splat() removes it when it hits anything else. */
+  throwAcid(id, from, velocity, gravity) {
     const m = new THREE.Mesh(this.globGeo, this.globMat);
     m.position.copy(from);
     this.scene.add(m);
-    this.globs.push({ m, v: velocity.clone(), g: gravity, t: 0, onLand });
+    this.globs.push({ id, m, v: velocity.clone(), g: gravity, t: 0 });
+  }
+
+  splat(id) {
+    this.globs = this.globs.filter((g) => { if (g.id === id) g.m.removeFromParent(); return g.id !== id; });
   }
 
   puddle(x, z, radius, life) {
@@ -116,12 +121,7 @@ export class Effects {
     this.puddles.push({ m, x, y: this.nav.heightAt(x, z), z, r: radius, t: life, bubble: 0 });
   }
 
-  /** True when the point is standing in acid. */
-  inAcid(p) {
-    return this.puddles.some((a) => a.t > 0.4 && Math.hypot(p.x - a.x, p.z - a.z) < a.r * 0.9 && Math.abs(p.y - a.y) < 0.7);
-  }
-
-  update(dt, world, playerPos) {
+  update(dt, world) {
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.parts[i];
       if (p.life <= 0) continue;
@@ -160,14 +160,7 @@ export class Effects {
       const step = _v.copy(g.v).multiplyScalar(dt);
       const len = step.length();
       const hit = world.raycast(g.m.position, step.clone().normalize(), len + 0.1);
-      const nearPlayer = Math.hypot(g.m.position.x - playerPos.x, g.m.position.z - playerPos.z) < 0.65
-        && g.m.position.y > playerPos.y - 0.2 && g.m.position.y < playerPos.y + 1.9;
-      if (hit || nearPlayer || g.t > 5) {
-        const at = hit ? hit.point.clone() : g.m.position.clone();
-        g.m.removeFromParent();
-        if (g.t <= 5) g.onLand(at);
-        return false;
-      }
+      if (hit || g.t > 5) { g.m.removeFromParent(); return false; }
       g.m.position.add(step);
       g.v.y -= g.g * dt;
       g.m.rotation.x += dt * 9;
