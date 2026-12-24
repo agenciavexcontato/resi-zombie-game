@@ -81,6 +81,14 @@ test('nobody can pause the server or skip the countdown', async () => {
   assert.ok(Math.abs(timer - room.waves.timer - passed) < 0.01);
 });
 
+test('the score table carries every player\'s ping', async () => {
+  const c = clients.find((x) => x.inbox.some((m) => m.t === 'roster'));
+  await new Promise((ok) => setTimeout(ok, 2500));
+  const { list, late } = c.inbox.filter((m) => m.t === 'roster').at(-1);
+  assert.ok(list.length > 0 && list.every((p) => Number.isInteger(p.ping) && p.ping >= 0 && p.ping < 500), JSON.stringify(list));
+  assert.ok(Number.isInteger(late) && late < 500, `late: ${late}`);
+});
+
 test('an outdated page is told to reload', async () => {
   const c = await client('Old');
   c.send({ t: 'hello', v: PROTOCOL - 1, name: 'Old' });
