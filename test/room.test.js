@@ -3,6 +3,7 @@ import { before, test } from 'node:test';
 import { loadMap } from '../server/map.js';
 import { Room } from '../server/room.js';
 import { TICK } from '../src/sim/protocol.js';
+import { ORDER, SUPPLIES } from '../src/sim/weapons.js';
 
 let map;
 before(async () => { map = await loadMap(new URL('../condo.glb', import.meta.url)); });
@@ -68,6 +69,15 @@ test('the fallen return when the wave is cleared', () => {
   assert.ok(a.player.alive);
   assert.equal(a.inbox.filter((m) => m.t === 'place').at(-1).why, 'revive');
   assert.equal(b.player.score, 250);
+});
+
+test('ammo boxes and cleared waves hand out ammunition', () => {
+  const { room, people: [{ player, inbox }] } = setup();
+  const gained = (what) => { const had = { ...player.ammo }; what(); return Object.fromEntries(ORDER.map((k) => [k, player.ammo[k] - had[k]])); };
+  assert.deepEqual(gained(() => { room.pickups.drop('ammo', player.pos.x, player.pos.z); room.tick(); }), { ...SUPPLIES.ammo });
+  run(room, 21);
+  assert.deepEqual(gained(() => { room.waves.queue = []; room.horde.clear(); room.tick(); }), { ...SUPPLIES.wave });
+  assert.deepEqual(inbox.filter((m) => m.t === 'got').map((m) => m.k), ['ammo', 'wave']);
 });
 
 test('a kill is scored and reaches everyone\'s kill feed', () => {

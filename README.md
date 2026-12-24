@@ -21,6 +21,7 @@ Play online: <https://almeidiano.github.io/resi-zombie-game/>
 | What | File |
 | --- | --- |
 | Weapon damage, magazines, fire rate, spread | `WEAPONS` in `src/sim/weapons.js` |
+| Ammo from boxes and from clearing a wave | `SUPPLIES` in `src/sim/weapons.js` |
 | Zombie health, speed, score | `TYPES` in `src/sim/types.js` |
 | Zombie attacks | the `switch` in `Zombie.update`, `src/sim/zombies.js` |
 | Zombie and player looks | `src/characters.js` |

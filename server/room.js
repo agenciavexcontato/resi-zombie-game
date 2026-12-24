@@ -120,6 +120,7 @@ export class Room {
       p.score += n * 250;
       if (p.alive) p.heal(25);
       else { p.restock(); p.place(this.#startFor(p), 'revive'); }
+      p.collect('wave');
     }
   }
 

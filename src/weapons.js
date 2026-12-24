@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addStar, makeArm, makeGun, makeGunSet } from './guns.js';
-import { AMMO_BOX, ORDER, WEAPONS, castShot, fireShot } from './sim/weapons.js';
+import { ORDER, SUPPLIES, WEAPONS, castShot, fireShot } from './sim/weapons.js';
 import { BLOOD } from './events.js';
 
 const HIP = {
@@ -71,8 +71,8 @@ export class Weapons {
     this.game.audio.reload(this.current);
   }
 
-  /** An ammo box. */
-  resupply() { for (const [k, n] of Object.entries(AMMO_BOX)) this.addAmmo(k, n); }
+  /** @param kind one of SUPPLIES */
+  resupply(kind) { for (const [k, n] of Object.entries(SUPPLIES[kind])) this.addAmmo(k, n); }
   /** At least a starting load, as the server grants after a respawn. */
   restock() {
     for (const k of ORDER) {
