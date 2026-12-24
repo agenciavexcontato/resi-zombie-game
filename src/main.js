@@ -208,6 +208,7 @@ class Game {
 
   onWaveCleared(n) {
     this.player.heal(25);
+    this.player.collect('wave');
     this.score += n * 250;
   }
 

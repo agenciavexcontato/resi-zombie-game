@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeSurvivor, poseSurvivor } from './survivor.js';
+import { describeSupply } from './sim/weapons.js';
 
 const RADIUS = 0.38, HEIGHT = 1.75, EYE = 1.62;
 const WALK = 4.7, SPRINT = 7.4, AIM = 2.9;
@@ -79,8 +80,9 @@ export class Player {
 
   collect(kind) {
     if (kind === 'med') this.heal(35);
-    else this.game.weapons.resupply();
-    this.game.hud.toast(kind === 'med' ? '+35 health' : '+4 shells, +16 SMG rounds, +8 pistol rounds');
+    else this.game.weapons.resupply(kind);
+    if (kind === 'wave') return; // the banner tells
+    this.game.hud.toast(kind === 'med' ? '+35 health' : describeSupply(kind));
     this.game.audio.pickup();
   }
 

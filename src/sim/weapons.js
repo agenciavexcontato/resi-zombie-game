@@ -7,8 +7,14 @@ export const WEAPONS = {
   smg: { name: 'SMG', damage: 21, pellets: 1, mag: 32, reserve: 0, max: 256, rate: 0.078, auto: true, reload: 1.8, spread: 0.029, bloom: 0.007, kick: 0.32, push: 0.7, range: 90 },
 };
 export const ORDER = ['pistol', 'shotgun', 'smg'];
-/** What one ammo box holds. */
-export const AMMO_BOX = { shotgun: 4, smg: 16, pistol: 8 };
+/** Ammunition handed out: 'ammo' is one box on the ground, 'wave' is for clearing a wave. */
+export const SUPPLIES = {
+  ammo: { shotgun: 8, smg: 32, pistol: 16 },
+  wave: { shotgun: 6, smg: 32, pistol: 16 },
+};
+const ROUNDS = { shotgun: 'shells', smg: 'SMG rounds', pistol: 'pistol rounds' };
+/** '+8 shells, +32 SMG rounds, ...' */
+export const describeSupply = (kind) => Object.entries(SUPPLIES[kind]).map(([k, n]) => `+${n} ${ROUNDS[k]}`).join(', ');
 
 const _u = new THREE.Vector3(), _w = new THREE.Vector3();
 

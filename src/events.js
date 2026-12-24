@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from './sim/util.js';
+import { describeSupply } from './sim/weapons.js';
 
 export const BLOOD = { walker: '#7a1512', runner: '#a3201a', bloater: '#8fb52a' };
 const HINTS = { 1: 'Walkers: slow, and they claw up close', 2: 'Leapers: they crouch, then pounce', 3: 'Bloaters: dodge the acid, jump the slam' };
@@ -49,7 +50,7 @@ export function playEvent(game, ev) {
       audio.wave(true);
       break;
     case 'clear':
-      hud.banner(`Wave ${ev.n} cleared`, '+25 health');
+      hud.banner(`Wave ${ev.n} cleared`, `+25 health, ${describeSupply('wave')}`);
       audio.wave(false);
       break;
   }

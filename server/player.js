@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ORDER, WEAPONS, AMMO_BOX } from '../src/sim/weapons.js';
+import { ORDER, WEAPONS, SUPPLIES } from '../src/sim/weapons.js';
 import { clamp } from '../src/sim/util.js';
 import { TICK } from '../src/sim/protocol.js';
 
@@ -92,9 +92,10 @@ export class ServerPlayer {
 
   heal(n) { if (this.alive) this.hp = Math.min(this.maxHp, this.hp + n); }
 
+  /** 'med', or one of SUPPLIES. */
   collect(kind) {
     if (kind === 'med') this.heal(35);
-    else for (const [k, n] of Object.entries(AMMO_BOX)) this.ammo[k] = Math.min(this.ammo[k] + n, WEAPONS[k].max + WEAPONS[k].mag);
+    else for (const [k, n] of Object.entries(SUPPLIES[kind])) this.ammo[k] = Math.min(this.ammo[k] + n, WEAPONS[k].max + WEAPONS[k].mag);
     this.send({ t: 'got', k: kind });
   }
 
