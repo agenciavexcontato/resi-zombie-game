@@ -21,6 +21,10 @@ Parameters:
       The only repository whose main branch may deploy, the way GitHub identifies it to AWS. For another
       repository, take it from: gh api repos/OWNER/NAME/actions/oidc/customization/sub -q .sub_claim_prefix
       (without "repo:").
+  FramedBy:
+    Type: String
+    Default: https://almeidiano.github.io
+    Description: The only other site that may show the game inside its own page (see pages/index.html).
   GitHubOidcProviderArn:
     Type: String
     Default: ''
@@ -261,6 +265,16 @@ Resources:
   WakeAccess:
     Type: AWS::CloudFront::OriginAccessControl
     Properties: { OriginAccessControlConfig: { Name: !Sub '${AWS::StackName}-wake', OriginAccessControlOriginType: lambda, SigningBehavior: always, SigningProtocol: sigv4 } }
+  SiteHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-site'
+        SecurityHeadersConfig:
+          ContentSecurityPolicy: { ContentSecurityPolicy: !Sub "frame-ancestors 'self' ${FramedBy}", Override: true }
+          ContentTypeOptions: { Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -291,7 +305,7 @@ Resources:
           ViewerProtocolPolicy: redirect-to-https
           Compress: true
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
-          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # SecurityHeadersPolicy
+          ResponseHeadersPolicyId: !Ref SiteHeaders
         CacheBehaviors:
           - PathPattern: /ws
             TargetOriginId: server

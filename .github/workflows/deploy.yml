@@ -27,6 +27,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - if: env.ROLE != ''
         run: npm ci && npm test && npm run build && npm run build:server
+        env: # what invite links point to
+          VITE_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - if: env.ROLE != ''
         uses: aws-actions/configure-aws-credentials@v5
         with: { role-to-assume: '${{ secrets.AWS_DEPLOY_ROLE_ARN }}', aws-region: '${{ env.AWS_REGION }}' }

@@ -14,6 +14,8 @@ Controls: WASD move, Shift sprint, Space jump, mouse aim, left click shoot, righ
 1/2/3 or wheel to change weapon, R reload, V first/third person, F flashlight, Enter start the
 next wave early (single player), Tab scores (multiplayer), Esc pause.
 
+Play online: <https://almeidiano.github.io/resi-zombie-game/>
+
 ## Where to tune things
 
 | What | File |

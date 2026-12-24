@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resi Game</title>
+  <meta name="description" content="Low-poly zombie shooter for up to 16 players.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2310161f'/%3E%3Crect x='3' y='2' width='10' height='14' fill='%23d8d2c4'/%3E%3Crect x='6.5' y='2' width='3' height='14' fill='%23b5452f'/%3E%3C/svg%3E">
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #10161f; }
+    iframe { display: block; width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <!-- The address people share. The game itself is served by CloudFront (the Url output of the stack). -->
+  <script>
+    const game = new URL('https://d1htvenafaewqr.cloudfront.net/');
+    const room = new URLSearchParams(location.search).get('room');
+    if (room) game.searchParams.set('room', room);
+    const frame = document.createElement('iframe');
+    frame.title = 'Resi Game';
+    frame.allow = 'autoplay; clipboard-write; fullscreen';
+    frame.src = game;
+    frame.onload = () => frame.focus(); // so the keyboard reaches the game
+    document.body.append(frame);
+  </script>
+  <noscript style="color: #ece6d8">Resi Game needs JavaScript.</noscript>
+</body>
+</html>

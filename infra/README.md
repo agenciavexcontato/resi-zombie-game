@@ -41,6 +41,13 @@ itself off.
 
 The game is at the `Url` output of the stack.
 
+## The address people use
+
+<https://almeidiano.github.io/resi-zombie-game/> is one small page, `pages/index.html`, that shows
+the CloudFront site inside it. No game files are on GitHub Pages. Invite links use this address.
+CloudFront lets only that site embed the game (`FramedBy`). If the stack is ever created again, put
+its new `Url` in `pages/index.html`.
+
 ## Secrets
 
 This repository is public, so nothing secret may be committed, not even in a branch. The only
