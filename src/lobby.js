@@ -3,6 +3,8 @@ import { Online } from './online.js';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH } from './sim/protocol.js';
 
 const $ = (id) => document.getElementById(id);
+// The address to hand out. The page may be shown inside another one, so its own is not always it.
+const SITE = import.meta.env.VITE_SITE_URL || `${location.origin}${location.pathname}`;
 const ERRORS = {
   missing: 'No room has that code. It may have closed.',
   full: `That room already has ${MAX_PLAYERS} players.`,
@@ -47,7 +49,7 @@ export class Lobby {
     $('joinForm').onsubmit = (e) => { e.preventDefault(); if (this.code.value) this.#act({ t: 'join', code: this.code.value }); };
     $('lobbyBack').onclick = () => this.hide();
     $('invite').onclick = async () => {
-      const link = `${location.origin}${location.pathname}?room=${game.online?.code}`;
+      const link = `${SITE}?room=${game.online?.code}`;
       try { await navigator.clipboard.writeText(link); $('invite').textContent = 'Link copied'; }
       catch { window.prompt('Copy this link', link); }
       setTimeout(() => { $('invite').textContent = 'Copy invite link'; }, 2000);
