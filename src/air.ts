@@ -117,6 +117,9 @@ export class Air {
     scene.add(this.#beams, this.#motes, this.#puffs);
   }
 
+  /** From 0, fast, to 2. */
+  set quality(level: number) { this.#motes.geometry.setDrawRange(0, [0, 200, MOTES][level]); }
+
   /** @param dark from 0, steam, to 1, soot @param thick how much it hides */
   puff(at: Point, { up = 0.7, size = 0.35, grow = 0.9, life = 3, dark = 0.5, thick = 0.35, spread = 0.15 } = {}) {
     const f = this.#pool[this.#next];

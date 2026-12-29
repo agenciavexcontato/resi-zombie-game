@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { LIT } from './surfaces.ts';
 
@@ -181,17 +182,25 @@ export class Picture {
   gather = new Gather();
   finish: Finish;
   smooth = new SMAAPass();
+  /** Smooths edges as well, faster and less sharp. */
+  rough = new FXAAPass();
   /** From 0 to 1, how much the last blow still hurts. */
   hurt = 0;
   scale = 1;
   #level = 0;
+  #best = 0; // the sharpest of SCALES it may use
   #size = new THREE.Vector2(1, 1);
   #turn = new THREE.Matrix4();
   #was = new THREE.Matrix4();
   // The pace of the last frames, and how long to wait before trying a sharper picture again.
   #slow = 0; #count = 0; #calm = 0; #patience = 4; #tried = false;
 
+  /** Smears the picture when the view turns. */
+  motion = true;
+  scene: THREE.Scene;
+
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    this.scene = scene;
     this.renderer = renderer;
     this.camera = camera;
     const buffer = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }), v = () => ({ value: new THREE.Vector2() });
@@ -201,15 +210,29 @@ export class Picture {
       tex: { value: null }, shade: { value: this.gather.shade.texture }, bloom: { value: this.gather.halo[1].texture }, wide: { value: this.gather.halo[3].texture }, eye: { value: null }, lut: { value: colours() },
       size: v(), shadeSize: v(), lens: { value: this.gather.lens }, turned: { value: new THREE.Matrix3() }, blur: { value: 0 }, hurt: { value: 0 }, time: { value: 0 }, key: { value: 0.18 },
     });
-    for (const p of [new RenderPass(scene, camera), this.gather, this.finish, this.smooth]) this.composer.addPass(p);
+    for (const p of [new RenderPass(scene, camera), this.gather, this.finish, this.smooth, this.rough]) this.composer.addPass(p);
   }
 
-  set high(on: boolean) {
-    this.gather.shaded = this.smooth.enabled = on;
+  /** From 0, fast, to 2. */
+  set quality(level: number) {
+    const on = level > 0;
+    this.gather.shaded = on;
+    this.smooth.enabled = level > 1;
+    this.rough.enabled = level < 2;
+    this.#best = this.#level = on ? 0 : 1;
+    this.scale = SCALES[this.#level]; // resize() comes next
     const m = this.finish.quad.material as THREE.ShaderMaterial;
     if (on === 'SHADED' in m.defines) return;
     if (on) m.defines.SHADED = ''; else delete m.defines.SHADED;
     m.needsUpdate = true;
+  }
+
+  /** Builds all shaders of the scene, for the kind of picture that render() draws into: for another kind they would be built again. */
+  async prepare() {
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const built = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    await built;
   }
 
   /** In pixels of the screen. */
@@ -233,7 +256,7 @@ export class Picture {
       if (this.#tried) this.#patience = Math.min(60, this.#patience * 2); // the sharper picture was too much
       this.#tried = false;
       this.setScale(SCALES[++this.#level]);
-    } else if (this.#calm > this.#patience && this.#level > 0) { this.#calm = 0; this.#tried = true; this.setScale(SCALES[--this.#level]); }
+    } else if (this.#calm > this.#patience && this.#level > this.#best) { this.#calm = 0; this.#tried = true; this.setScale(SCALES[--this.#level]); }
   }
 
   render(dt: number, time: number) {
@@ -244,7 +267,7 @@ export class Picture {
     this.#turn.copy(this.#was).transpose().multiply(_m.extractRotation(camera.matrixWorld));
     u.turned.value.setFromMatrix4(this.#turn);
     this.#was.extractRotation(camera.matrixWorld);
-    u.blur.value = dt > 0 ? Math.min(1, 0.008 / dt) : 0; // as if the shutter were open for that long
+    u.blur.value = this.motion && dt > 0 ? Math.min(1, 0.008 / dt) : 0; // as if the shutter were open for that long
     this.hurt *= Math.exp(-dt * 2.6);
     u.hurt.value = this.hurt; u.time.value = time; u.eye.value = gather.level;
     this.composer.render(dt);

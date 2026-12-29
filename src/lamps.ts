@@ -86,6 +86,7 @@ export class Lamps {
   #flame = new THREE.ShaderMaterial({ ...FLAME, uniforms: { time: { value: 0 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   #patch: THREE.InstancedMesh;
   #frame = 0;
+  #lit = true;
   /** How bright each source is right now, from 0 to 1. */
   level: number[] = [];
   lampCount: number;
@@ -144,8 +145,12 @@ export class Lamps {
     scene.add(this.fire);
   }
 
-  /** Whether any of them cast shadows. */
-  set shadows(on: boolean) { this.fire.castShadow = on; for (const s of this.slots) s.light.castShadow = on; }
+  /** 0: only the glow on the ground, 1: light, 2: with shadows. */
+  set quality(level: number) {
+    this.#lit = level > 0;
+    this.fire.castShadow = level > 1;
+    for (const s of this.slots) { s.light.visible = level > 0; s.light.castShadow = level > 1; s.at = null; s.strength = 0; }
+  }
 
   /** @param dark how dark it is outside, from 0 to 1 */
   update(dt: number, time: number, focus: Point, dark: number) {
@@ -159,7 +164,7 @@ export class Lamps {
     });
 
     const far = (s: Source) => Math.hypot(s.aim.x - focus.x, s.aim.z - focus.z) + Math.abs(s.pos.y - 3 - focus.y);
-    const wanted = on > 0 ? [...this.sources].sort((a, b) => far(a) - far(b)).slice(0, this.slots.length) : [];
+    const wanted = on > 0 && this.#lit ? [...this.sources].sort((a, b) => far(a) - far(b)).slice(0, this.slots.length) : [];
     const free = wanted.filter((s) => !this.slots.some((slot) => slot.at === s));
     this.slots.forEach((slot, i) => {
       const { light } = slot, stays = !!slot.at && wanted.includes(slot.at);
@@ -195,7 +200,7 @@ export class Lamps {
 
     const lamps = this.#patch.count - this.fires.length;
     for (let i = 0; i < this.#patch.count; i++) {
-      const slot = this.slots.find((s) => s.at?.nr === i), k = i < lamps ? this.level[i] * (1 - (slot?.strength ?? 0)) * 0.1 : i - lamps === this.#burning ? 0 : on * flicker * 0.09;
+      const slot = this.slots.find((s) => s.at?.nr === i), k = i < lamps ? this.level[i] * (1 - (slot?.strength ?? 0)) * (this.#lit ? 0.1 : 0.42) : i - lamps === this.#burning ? 0 : on * flicker * 0.09;
       this.#patch.setColorAt(i, _c.set(i < lamps ? WARM : FIRE).multiplyScalar(k));
     }
     this.#patch.instanceColor!.needsUpdate = true;

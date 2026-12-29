@@ -75,6 +75,7 @@ export class Daylight {
   /** How bright it is outside. */
   bright = new THREE.Color();
   #frame = 0;
+  #rest = 3; // frames between two looks at the shadows
   uniforms = {
     sky: { value: SKY.map(() => new THREE.Color()) }, at: { value: SKY },
     body: { value: new THREE.Vector3() }, glow: { value: new THREE.Color() }, // the sun or the moon
@@ -118,6 +119,16 @@ export class Daylight {
     scene.add(this.hemi, light, light.target, sky);
   }
 
+  /** From 0, fast, to 2. */
+  set quality(level: number) {
+    const { shadow } = this.light, size = level > 1 ? 2048 : 1024;
+    this.#rest = level > 1 ? 3 : 4;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.map = null;
+  }
+
   /**
    * @param moment the time of day, from dayPart()
    * @param focus where shadows are needed
@@ -139,7 +150,7 @@ export class Daylight {
     shared.envLow.value.copy(u.sky.value[2]).convertSRGBToLinear();
     shared.envFloor.value.copy(hemi.groundColor).multiplyScalar(0.12);
     light.shadow.autoUpdate = false;
-    if (light.color.r > 0.002 && this.#frame++ % 3 === 0) light.shadow.needsUpdate = true; // at night there is nothing to see of them
+    if (light.color.r > 0.002 && this.#frame++ % this.#rest === 0) light.shadow.needsUpdate = true; // at night there is nothing to see of them
     this.bright.copy(light.color).multiplyScalar(0.4).add(hemi.color).multiplyScalar(0.3);
     u.glow.value.copy(light.color).multiplyScalar(1 - mist);
     this.torch = lerp(a.torch, b.torch, k);

@@ -26,6 +26,7 @@ import { Acid } from './sim/acid.ts';
 import { Rocks } from './sim/rocks.ts';
 import { Grenades, type Grenade } from './sim/grenades.ts';
 import { Picture } from './post.ts';
+import { shared } from './surfaces.ts';
 import { Air } from './air.ts';
 import { Stains } from './stains.ts';
 import { Lamps } from './lamps.ts';
@@ -47,9 +48,11 @@ const store = {
 export type Store = typeof store;
 
 /** `fov` is the field of view from top to bottom, in degrees. */
-interface Settings { sens: number; fov: number; volume: number; music: number; quality: 'high' | 'low'; fullscreen: boolean }
+interface Settings { sens: number; fov: number; volume: number; music: number; quality: Quality; blur: boolean; fullscreen: boolean }
+const QUALITIES = ['low', 'medium', 'high'] as const;
+export type Quality = (typeof QUALITIES)[number];
 /** Also written to the page's data-state, which decides what style.css shows. */
-type GameState = 'loading' | 'menu' | 'options' | 'controls' | 'credits' | 'lobby' | 'playing' | 'paused' | 'dying' | 'over';
+type GameState = 'loading' | 'menu' | 'setup' | 'options' | 'controls' | 'credits' | 'lobby' | 'playing' | 'paused' | 'dying' | 'over';
 
 /** What the player wants to do right now. x is to the right, z backwards. The right button aims a gun, or stabs with the knife. */
 export interface Input { x: number; z: number; jump: boolean; roll: boolean; sprint: boolean; fire: boolean; aim: boolean; stab: boolean }
@@ -70,7 +73,7 @@ interface LiveView {
  * in multiplayer `online` stands in for that and the rules run on the server.
  */
 export class Game implements Host, LiveView {
-  settings: Settings = { sens: 1, fov: 75, volume: 0.7, music: 0.7, quality: 'high', fullscreen: TOUCH, ...store.get<Partial<Settings>>('settings', {}) };
+  settings: Settings = { sens: 1, fov: 75, volume: 0.7, music: 0.7, quality: TOUCH ? 'medium' : 'high', blur: true, fullscreen: TOUCH, ...store.get<Partial<Settings>>('settings', {}) };
   best = store.get('best', { score: 0, wave: 0 });
   state: GameState = 'loading';
   time = 0;
@@ -99,6 +102,8 @@ export class Game implements Host, LiveView {
   stains!: Stains;
   /** What stands about that the rules do not know of. */
   obstacles: Obstacle[] = [];
+  #loaded = false;
+  #change = 0;
   player!: Player;
   players!: Player[];
   weapons!: Weapons;
@@ -142,17 +147,25 @@ export class Game implements Host, LiveView {
     this.camera.add(torch, torch.target);
   }
 
-  applyQuality() {
-    const high = this.settings.quality === 'high';
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 1.75 : 1));
-    if (this.renderer.shadowMap.enabled !== high) {
-      this.renderer.shadowMap.enabled = high;
-      this.daylight.light.castShadow = high;
-      if (this.lamps) this.lamps.shadows = this.fx.flash.castShadow = high;
-      this.scene.traverse((o) => { const { material } = o as Partial<THREE.Mesh>; if (material) for (const m of [material].flat()) m.needsUpdate = true; });
-    }
-    this.picture.high = high;
+  /** Sets everything that costs time to the level that was chosen, then has the shaders built before the next frame. */
+  async applyQuality() {
+    const { settings, renderer, daylight, picture } = this, level = Math.max(0, QUALITIES.indexOf(settings.quality)), change = ++this.#change;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, [1, 1.25, 1.75][level]));
+    renderer.shadowMap.enabled = daylight.light.castShadow = level > 0;
+    daylight.quality = picture.quality = shared.fine.value = level;
+    picture.motion = settings.blur;
     this.resize();
+    if (!this.world?.root) return; // load() calls this again
+    this.lamps.quality = this.air.quality = this.zombieView.view.quality = level;
+    this.fx.flash.castShadow = level > 1;
+    this.scene.traverse((o) => { const { material } = o as Partial<THREE.Mesh>; if (material) for (const m of [material].flat()) m.needsUpdate = true; });
+    renderer.setAnimationLoop(null);
+    document.body.dataset.busy = '';
+    await picture.prepare();
+    if (change !== this.#change) return; // chosen again meanwhile
+    delete document.body.dataset.busy;
+    this.lastT = undefined;
+    if (this.#loaded) renderer.setAnimationLoop((t) => this.frame(t));
   }
 
   resize() {
@@ -174,7 +187,6 @@ export class Game implements Host, LiveView {
     this.fx = new Effects(this.scene, nav);
     const props = placeProps(nav, { x: nav.cellX(this.world.home), z: nav.cellZ(this.world.home) });
     this.lamps = new Lamps(this.scene, props);
-    this.lamps.shadows = this.fx.flash.castShadow = this.settings.quality === 'high';
     this.air = new Air(this.scene, this.lamps, props.manholes, this.world.headlights());
     this.stains = new Stains(this.scene, this.world, props.manholes);
     this.obstacles = obstaclesOf(props);
@@ -199,13 +211,15 @@ export class Game implements Host, LiveView {
     // Draw one of everything now, so nothing stutters when it first appears.
     for (const t of TYPE_NAMES) this.horde.spawn(t, this.player.pos.x, this.player.pos.z - 6, 1);
     this.zombieView.sync(this.horde.list, 0, 0);
-    // With the flashlight on and off, since the number of lights is part of the shaders.
-    for (const on of [true, false]) { this.torch.visible = on; await this.renderer.compileAsync(this.scene, this.camera); }
+    await this.applyQuality();
+    this.frame(performance.now()); // the graphics card finishes some of its work only when it draws
     this.reset();
 
     this.lobby = new Lobby(this, store);
     this.#bind();
     this.setState('menu');
+    this.#loaded = true;
+    this.lastT = undefined;
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
@@ -417,7 +431,7 @@ export class Game implements Host, LiveView {
     document.addEventListener('pointerlockchange', () => { if (!this.locked && this.state === 'playing') this.setState('paused'); });
 
     addEventListener('pointerdown', () => this.audio.unlock(), { once: true }); // menu music starts with the first click
-    $('play').onclick = $('again').onclick = () => this.play(true);
+    $('start').onclick = $('again').onclick = () => this.play(true);
     $('resume').onclick = () => this.play(false);
     $('multi').onclick = () => this.lobby.show();
     for (const b of document.querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => this.#go(b.dataset.go as GameState);
@@ -431,7 +445,8 @@ export class Game implements Host, LiveView {
     const s = this.settings, fields = document.querySelectorAll<HTMLInputElement>('.settings [name]');
     const sync = () => {
       for (const el of fields) {
-        if (el.name === 'fullscreen') el.checked = s.fullscreen;
+        if (el.type === 'radio') el.checked = el.value === s.quality;
+        else if (el.type === 'checkbox') el.checked = !!s[el.name as 'blur' | 'fullscreen'];
         else el.value = el.name === 'degrees' ? `${s.fov}°` : String(s[el.name as keyof Settings]);
       }
     };
@@ -445,6 +460,7 @@ export class Game implements Host, LiveView {
           case 'volume': s.volume = +el.value; this.audio.setVolume(s.volume); break;
           case 'music': s.music = +el.value; this.audio.setMusicVolume(s.music); break;
           case 'quality': s.quality = el.value as Settings['quality']; this.applyQuality(); break;
+          case 'blur': s.blur = this.picture.motion = el.checked; break;
           case 'fullscreen': s.fullscreen = el.checked; this.fullscreen(s.fullscreen); break;
         }
         store.set('settings', s);
@@ -458,7 +474,7 @@ export class Game implements Host, LiveView {
     const from = this.state;
     this.setState(to);
     if (to === 'credits') showCredits(store);
-    document.querySelector<HTMLElement>(to === 'menu' ? `#menu [data-go=${from}]` : `#${to} [data-go]`)?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>(to === 'menu' ? `#menu [data-go=${from}]` : to === 'setup' ? '#start' : `#${to} [data-go]`)?.focus({ preventScroll: true });
   }
 
   /** Shows a new field of view behind the pause menu, where the camera otherwise stands still. */
@@ -539,14 +555,14 @@ export class Game implements Host, LiveView {
       this.weapons.view.visible = false;
       this.player.rig.root.visible = false;
     }
-    const f = ['menu', 'options', 'controls', 'credits', 'lobby', 'over'].includes(this.state) ? this.camera.position.clone().multiplyScalar(0.3).setY(0) : this.player.pos;
+    const f = ['menu', 'setup', 'options', 'controls', 'credits', 'lobby', 'over'].includes(this.state) ? this.camera.position.clone().multiplyScalar(0.3).setY(0) : this.player.pos;
     this.daylight.update(dayPart(this.live.clock), f, this.fogAmount);
-    this.torch.visible = this.player.torch;
-    this.torch.intensity = this.daylight.torch;
+    this.torch.intensity = this.player.torch ? this.daylight.torch : 0; // never hidden: with another number of lights every shader would be built again
     this.world.halls.update(dt, this.camera.position, this.player.pos, this.daylight.uniforms.stars.value);
     this.lamps.update(dt, this.time, f, this.daylight.uniforms.stars.value);
     this.air.update(dt, this.time, this.camera.position, this.daylight.uniforms.stars.value, this.daylight.bright, this.renderer.domElement.height * this.picture.scale / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / 2, this.fx);
     this.stains.update(dt);
+    this.world.arrange(this.camera.position);
     this.zombieView.draw(this.camera, this.world);
     this.picture.render(dt, this.time);
   }

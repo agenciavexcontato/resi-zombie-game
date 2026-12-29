@@ -37,6 +37,8 @@ export const shared = {
   surfRelief: { value: null as THREE.Texture | null },
   surfA: { value: rows.map(([layer, size, rough, metal]) => new THREE.Vector4(layer, 1 / size, rough, metal)) },
   surfB: { value: rows.map(([, , , , wear, relief]) => new THREE.Vector2(wear, relief)) },
+  /** How finely they are drawn, from 0 to 2. Not a #define, so that nothing has to be built again. */
+  fine: { value: 2 },
   /** What smooth things mirror: the sky above, at the horizon, and the ground. */
   envHigh: { value: new THREE.Color() }, envLow: { value: new THREE.Color() }, envFloor: { value: new THREE.Color() },
 };
@@ -76,7 +78,7 @@ const VERTEX = /* glsl */`
 `;
 const FRAGMENT_PARS = /* glsl */`
   uniform highp sampler2DArray surfColor, surfRelief;
-  uniform vec3 envHigh, envLow, envFloor;
+  uniform vec3 envHigh, envLow, envFloor; uniform float fine;
   flat varying vec4 vSurf;
   flat varying vec3 vWear;
   varying vec3 vPlace;
@@ -123,19 +125,22 @@ const FRAGMENT_COLOR = /* glsl */`
   float broad = texture(surfRelief, vec3(spot.yx * 0.173 + 0.31, made.x)).a; // the same texture, much larger, so that no two spots are alike
   vec4 over, relief;
   #ifdef PLACE_WORLD // patches without order, each with the texture laid another way, so that it never seems to start over
-    float zone = drift(lay * 0.31 + made.x * 5.0 + floor(vPlace.y * 0.05)) * 0.7 + drift(lay.yx * 0.83 + 40.0) * 0.3;
-    float nr = zone * 14.0, edgeOf = smoothstep(0.38, 0.62, fract(nr));
+    float zone = drift(lay * 0.31 + made.x * 5.0 + floor(vPlace.y * 0.05)) * 0.7 + (fine > 0.5 ? drift(lay.yx * 0.83 + 40.0) * 0.3 : 0.15);
+    float nr = zone * 14.0, soft = fine > 1.5 ? 0.12 : fine > 0.5 ? 0.07 : 0.03, edgeOf = smoothstep(0.5 - soft, 0.5 + soft, fract(nr)); // both are only looked up where they meet
     if (edgeOf < 1.0) peek(floor(nr), spot, made.x, over, relief);
     if (edgeOf > 0.0) {
       vec4 o, r;
       peek(floor(nr) + 1.0, spot, made.x, o, r);
       over = edgeOf < 1.0 ? mix(over, o, edgeOf) : o; relief = edgeOf < 1.0 ? mix(relief, r, edgeOf) : r;
     }
-    broad = mix(broad, drift(lay * 0.117 + 9.0) * 0.6 + drift(lay * 0.47) * 0.4, 0.65); // a size of its own, that never repeats
+    broad = mix(broad, fine > 0.5 ? drift(lay * 0.117 + 9.0) * 0.6 + drift(lay * 0.47) * 0.4 : drift(lay * 0.21 + 9.0), 0.65); // a size of its own, that never repeats
   #else
     over = texture(surfColor, vec3(spot, made.x)); relief = texture(surfRelief, vec3(spot, made.x));
   #endif
   float wear = smoothstep(0.56, 0.86, over.a + (broad - 0.55) * 1.1) * worn.x * WEAR;
+  #ifdef PUDDLES
+    wear *= 1.0 - 0.95 * smoothstep(0.6, 0.9, facing.y / max(length(facing), 1e-9)); // on the ground it would be dark blots without a reason
+  #endif
   vec3 aged = over.rgb * over.rgb;
   float rim = 1.0; // from 0 at the edge of a box to 1 where the edge ends
   vec2 bend = vec2(0.0);
@@ -155,20 +160,20 @@ const FRAGMENT_COLOR = /* glsl */`
   #if defined(PLACE_WORLD) && defined(PUDDLES)
     if (facing.y > 6.0 * max(facing.x, facing.z) && vPlace.y < 4.0 && diffuseColor.g < max(diffuseColor.r, diffuseColor.b) * 1.05) {
       float pool = drift(lay * 0.21 + 70.0) * 0.72 + drift(lay * 0.9) * 0.2 + relief.a * 0.08;
-      wetness = smoothstep(0.6, 0.67, pool);
-      diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.52, 0.64, pool);
+      wetness = smoothstep(0.62, 0.72, pool) * 0.8;
+      diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.54, 0.7, pool);
     }
   #endif
 `;
 const FRAGMENT_ROUGH = /* glsl */`
   float roughnessFactor = clamp(mix(made.z * (0.62 + 0.76 * relief.b), 0.93, wear * step(2.5, made.x) * step(made.x, 4.5)) - bare * 0.12, 0.05, 1.0);
-  roughnessFactor = mix(roughnessFactor, 0.05, wetness);
+  roughnessFactor = mix(roughnessFactor, 0.16, wetness);
 `;
 const FRAGMENT_METAL = /* glsl */`
   float metalnessFactor = clamp(made.w * (1.0 - wear) + bare * 0.2, 0.0, 1.0);
 `;
 const FRAGMENT_NORMAL = /* glsl */`
-  normal = tilt(normal, vEdge.z > 0.0 ? vEdge.xy : lay, (relief.rg * 2.0 - 1.0) * worn.y * 1.1 * (1.0 - 0.94 * wetness) - bend);
+  if (fine > 0.5) normal = tilt(normal, vEdge.z > 0.0 ? vEdge.xy : lay, (relief.rg * 2.0 - 1.0) * worn.y * 1.1 * (1.0 - 0.94 * wetness) - bend);
 `;
 /** A soft reflection of the surroundings, worked out instead of looked up. */
 const FRAGMENT_ENV = /* glsl */`
@@ -177,7 +182,7 @@ const FRAGMENT_ENV = /* glsl */`
     float soft = 0.06 + 0.7 * material.roughness;
     vec3 seen = mix(envFloor, envLow, smoothstep(-soft, soft * 0.6, mirror.y));
     seen = mix(seen, envHigh, smoothstep(0.02, 0.35 + soft, mirror.y));
-    radiance += seen * REFLECT * (1.0 - wetness * 0.3);
+    radiance += seen * REFLECT * (1.0 - wetness * 1.2); // at a low angle water would mirror the bright horizon, and look like snow
   }
 `;
 

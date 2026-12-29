@@ -19,6 +19,9 @@ The version is in `package.json`, and the game shows it in the bottom-right corn
 - No two zombies look alike, and their eyes glow in the dark.
 - The picture has bloom, exposure that adapts like an eye, cold colours, film grain, and a lens that suffers with every blow.
 - When a computer cannot keep up, the game draws fewer pixels instead of fewer frames.
+- Graphics come in three levels: low, medium and high. They can be chosen right before a game starts, along with motion blur,
+  which can be turned off.
+- Turning on the flashlight no longer freezes the game for a moment.
 
 ## 0.21.0
 

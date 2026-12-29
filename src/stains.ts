@@ -118,8 +118,7 @@ export class Stains {
       const x = hx + (random() - 0.5) * 120, z = hz + (random() - 0.5) * 130, c = nav.index(x, z), k = random(), turn = random() * 6.28, size = random();
       if (!nav.playable(c)) continue;
       const y = nav.heightAt(x, z);
-      if (k < 0.2) { this.drop('dirt', { x, y, z }, 1.4 + size * 2.6, ['#1c1712', '#2a2219', '#15161a'][tries % 3], 0.6 + random(), true); continue; }
-      if (k < 0.27) { this.drop('blood', { x, y, z }, 0.7 + size * 1.5, '#3a0705', 1, true); continue; }
+      if (k < 0.27) continue; // nothing on the ground: without a reason to be there it only looks odd
       const up = k < 0.6 ? 1.1 + size * 0.6 : 1.6 + size * 2.4, hit = this.map.raycast(eye.set(x, y + up, z), dir.set(Math.cos(turn), 0, Math.sin(turn)), 9);
       if (!hit?.face || Math.abs(hit.face.normal.y) > 0.15) continue;
       const n = hit.face.normal.clone(); if (n.dot(dir) > 0) n.negate();

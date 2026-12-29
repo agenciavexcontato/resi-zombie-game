@@ -10,6 +10,7 @@ import { Collision, MAP_OFFSET, MAP_SCALE } from './sim/collision.ts';
 import type { Prop } from './props.ts';
 import { agedMaterial } from './weathering.ts';
 
+const _box = new THREE.Box3();
 const _from = new THREE.Vector3();
 type MapMesh = THREE.Mesh<THREE.BufferGeometry, SurfaceMaterial>;
 /** A picture of the map from above; x0, z0 and span place it in the world, in metres. */
@@ -151,6 +152,14 @@ export class World extends Collision {
     const ray = new THREE.Raycaster(_from.copy(at).addScaledVector(dir, -0.15), dir, 0, 0.35), hit = ray.intersectObjects(this.meshes.filter((m) => m.name === 'pieces'), false)[0];
     const surf = hit?.face && (hit.object as MapMesh).geometry.attributes.surf, name = surf ? SURFACES[surf.getX(hit.face!.a)] : 'concrete';
     return name === 'metal' || name === 'paint' || name === 'glass' ? 'metal' : name === 'wood' || name === 'leaf' ? name : 'concrete';
+  }
+
+  /** Draws what is near first, so that no time goes into what it hides. All pieces share one origin, which is what they would be sorted by. */
+  arrange(eye: THREE.Vector3) {
+    for (const m of [...this.meshes, ...this.built]) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      m.renderOrder = 0.01 + Math.min(0.9, _box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld).distanceToPoint(eye) * 0.003);
+    }
   }
 
   /** Lamps at the front of parked cars, a few of which were left on. */

@@ -15,7 +15,6 @@ const PART = { hips: 'hips', torso: 'torso', head: 'head', armL: 'armL', armR: '
 const WIDE = 64, ROWS = 192, PER_LOOK = 96, GLOWS = 32; // texels of a row, zombies at most, those of one look, and what is added to the bone of something that glows
 const SKIN = 48, CLOTH = 49, STATE = 50, WOUNDS = 51, BLOOD = 55; // after three texels for each bone
 export const MOST_WOUNDS = 4;
-const FAR = 26; // metres from which the simpler shape does
 
 export interface Look {
   skin: THREE.Color; cloth: THREE.Color; blood: THREE.Color;
@@ -150,6 +149,10 @@ const _ball = new THREE.Sphere(), _frustum = new THREE.Frustum(), _m = new THREE
 
 export class HordeView {
   group = new THREE.Group();
+  /** Metres from which the simpler shape does. */
+  far = 26;
+  /** From 0, fast, to 2. */
+  set quality(level: number) { this.far = [11, 18, 26][level]; this.shade = [0, 24, 34][level]; }
   /** Metres from which nobody casts a shadow. */
   shade = 34;
   #material = hordeMaterial();
@@ -190,7 +193,7 @@ export class HordeView {
       if (d.dead) d.rig.hips.getWorldPosition(_ball.center); // a body may lie elsewhere
       const away = _ball.center.distanceTo(camera.position), seen = _frustum.intersectsSphere(_ball) && !hidden(d);
       if (!seen && away > this.shade) continue;
-      const batch = this.#batch(d.type, d.variant)[away > FAR ? 1 : 0];
+      const batch = this.#batch(d.type, d.variant)[away > this.far ? 1 : 0];
       if (batch.all >= PER_LOOK) continue;
       batch.all++;
       this.#write(row, d);
