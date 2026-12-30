@@ -1,135 +1,211 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Resi Game</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2310161f'/%3E%3Crect x='3' y='2' width='10' height='14' fill='%23d8d2c4'/%3E%3Crect x='6.5' y='2' width='3' height='14' fill='%23b5452f'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-D-ttNdKk.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DWQrS2I_.css">
+  <script type="module" crossorigin src="./assets/index-MXRm9r1V.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bk31zSzF.css">
 </head>
 <body data-state="loading">
   <main id="stage"></main>
 
-  <section id="hud" hidden aria-label="Game status">
+  <section id="hud" hidden aria-label="Estado do jogo">
     <div id="vignette"></div>
     <div id="hurtDir"><i></i></div>
     <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
     <div id="marker"><i></i><i></i><i></i><i></i></div>
     <div id="reloadBar"><i></i></div>
 
-    <div class="top">
+    <div class="top" data-key="Enter">
       <strong id="wave"></strong>
       <span id="waveNote"></span>
+      <p id="fuses" aria-label="Fusíveis" hidden><i></i><i></i><i></i></p>
+      <div id="work" class="bar" aria-label="Conserto do gerador" hidden><i></i></div>
+      <ul id="bosses" aria-label="Vida dos chefes"></ul>
     </div>
-    <div class="scorebox"><span>Score</span><strong id="score">0</strong></div>
-    <ul id="team" aria-label="Team"></ul>
+    <div class="scorebox"><span>Pontos</span><strong id="score">0</strong></div>
+    <ul id="team" aria-label="Equipe"></ul>
     <canvas id="map" aria-hidden="true"></canvas>
-    <ul id="feed" aria-label="Kills"></ul>
+    <ul id="feed" aria-label="Abates"></ul>
 
+    <ol id="slots" aria-label="Armas"></ol>
     <div class="vitals">
-      <strong id="hp">100</strong>
-      <div class="bars">
-        <div class="bar" id="vest" hidden><i id="armor"></i></div>
-        <div class="bar"><i id="hpBar"></i></div>
-        <div class="bar thin"><i id="stamina"></i></div>
+      <div class="plate" id="torch" hidden>
+        <div><span>Lanterna</span><p id="cells" aria-hidden="true"></p></div>
+      </div>
+      <div class="life">
+        <div class="plate">
+          <div><span>Vida</span><strong id="hp">100</strong></div>
+          <div><span>Colete</span><strong id="armor">0</strong></div>
+        </div>
+        <div class="energy" aria-hidden="true"><i id="stamina"></i></div>
+        <div class="plate" id="grenades"><strong id="grenadesLeft">0</strong></div>
       </div>
     </div>
     <div class="arms">
-      <ol id="slots"></ol>
-      <div class="ammo"><strong id="mag">12</strong><span id="reserve">∞</span></div>
+      <div class="loads">
+        <div class="plate" id="ammo">
+          <div><span>Munição</span><p><strong id="mag">12</strong><small id="reserve">∞</small></p></div>
+        </div>
+        <div class="plate" id="second" hidden><strong id="rounds">0</strong></div>
+      </div>
+    </div>
+
+    <!-- Only on a touch screen. src/touch.ts: a button stands for a key or a mouse button -->
+    <div id="touch">
+      <div id="stick"><svg viewBox="0 0 100 100"><path d="M43 14l7-8 7 8M43 86l7 8 7-8M14 43l-8 7 8 7M86 43l8 7-8 7"/></svg><i id="knob"></i></div>
+      <button type="button" id="run" data-key="ShiftLeft" aria-label="Correr"><svg viewBox="0 0 24 24"><circle cx="15.6" cy="3.6" r="2.3"/><path d="M13.6 7.6l-3 6 3.8 2.8-1.6 5.4M10.6 13.6l-2 4-5.4.4M13.6 7.6l-4.4.2-2.6 3.6M13.8 8.4l2.4 3 3.6-.6"/></svg></button>
+      <button type="button" id="reload" data-key="KeyR" aria-label="Recarregar"><svg viewBox="0 0 24 24"><path d="M4 11a8.2 8.2 0 0 1 14.6-4M20 13a8.2 8.2 0 0 1-14.6 4M19.4 2.4v5h-5M4.6 21.6v-5h5"/></svg></button>
+      <button type="button" id="aim" data-mouse="aim" aria-label="Mirar, dois cartuchos com a escopeta ou estocada com a faca"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6"/><path d="M12 1v6.4M12 16.6V23M1 12h6.4M16.6 12H23M12 12h.01"/></svg></button>
+      <button type="button" id="x" data-key="KeyX" aria-label="Rajada com a pistola ou granada com a submetralhadora"></button>
+      <button type="button" id="fire" data-mouse="fire" aria-label="Atirar ou golpear com a faca"><svg viewBox="0 0 24 24"><path d="M5.2 14.2l4.6 4.6 8.4-8.4c2-2 2.9-4.7 3-7.6-2.9.1-5.6 1-7.6 3zM4.2 15.2l4.6 4.6-1.9 1.9-4.6-4.6zM16.8 14.6l4.6.8-3.4 1.2 1.4 3.6-3.8-2.8-.8 2.4-.8-3.2zM9.4 7.2l-.8-4.6-1.2 3.4-3.6-1.4 2.8 3.8-2.4.8 3.2.8z"/></svg></button>
+      <button type="button" id="jump" data-key="Space" aria-label="Pular"><svg viewBox="0 0 24 24"><path d="M12 2.5l8 9h-4.5v10h-7v-10H4z"/></svg></button>
+      <button type="button" id="throw" data-key="KeyG" aria-label="Jogar granada"><svg viewBox="-3 0 20 16"><path d="M5 0h7v2l2 6-1 1-2-5H9v1a5.5 5.5 0 1 1-4 0z"/></svg></button>
+      <button type="button" id="roll" data-key="AltLeft" aria-label="Rolar"><svg viewBox="0 0 24 24"><path d="M4.6 13.6a7.6 7.6 0 1 1 13.2 2M21.6 14.4l-4 1.8-1.6-4.2M3 21.5h18"/><circle cx="12" cy="11" r="3.4"/></svg></button>
+      <button type="button" id="pause" data-do="pause" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M6 4h4.2v16H6zM13.8 4H18v16h-4.2z"/></svg></button>
+      <button type="button" id="light" data-key="KeyF" aria-label="Lanterna"><svg viewBox="0 0 24 24"><path d="M2 9.5h9l4-3v11l-4-3H2zM17.5 11h5v2h-5zM17 7.6l4-2.6 1 1.6-4 2.6zM17 16.4l4 2.6 1-1.6-4-2.6z"/></svg></button>
+      <button type="button" id="view" data-key="KeyV" aria-label="Primeira ou terceira pessoa"><svg viewBox="0 0 24 24"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" id="scores" data-key="Tab" aria-label="Placar"><svg viewBox="0 0 24 24"><path d="M9 4h6v16H9zM2 11h6v9H2zM16 8h6v12h-6z"/></svg></button>
     </div>
 
     <div id="scope" hidden><i></i><i></i><b></b></div>
     <div id="banner"><strong id="bannerTitle"></strong><span id="bannerNote"></span></div>
     <div id="toast" role="status"></div>
+    <div id="speech" role="status" hidden><b>Diógenes</b><span id="speechText"></span></div>
+    <div id="prompt" data-key="KeyE" hidden><kbd>E</kbd><span id="promptText"></span></div>
     <div id="warn"></div>
-    <div id="lag" role="status" hidden>No answer from the server</div>
+    <div id="lag" role="status" hidden>Sem resposta do servidor</div>
     <div id="board" hidden>
       <h2 id="boardTitle"></h2>
-      <table><thead><tr><th>Player</th><th>Score</th><th>Kills</th><th>Headshots</th><th>Accuracy</th><th>Downs</th><th>Ping</th></tr></thead><tbody id="boardRows"></tbody></table>
+      <table><thead><tr><th>Jogador</th><th>Pontos</th><th>Abates</th><th>Na cabeça</th><th>Precisão</th><th>Quedas</th><th>Ping</th></tr></thead><tbody id="boardRows"></tbody></table>
       <p id="boardNet"></p>
     </div>
   </section>
 
   <section class="screen" id="loading">
     <h1><span>Resi</span> <span>Game</span></h1>
-    <p id="loadMsg">Loading the condo</p>
+    <p id="loadMsg">Carregando o condomínio</p>
     <div class="bar"><i id="loadBar"></i></div>
   </section>
 
   <section class="screen" id="menu">
     <h1><span>Resi</span> <span>Game</span></h1>
-    <p>The car park is quiet. It will not stay that way. Hold the condo for as many waves as you can.</p>
-    <div class="row"><button id="play" class="primary">Play</button><button id="multi">Multiplayer</button><span id="best"></span></div>
-    <div class="cols">
-      <dl class="keys">
-        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
-        <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div>
-        <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
-        <div><dt><kbd>V</kbd></dt><dd>First / third person</dd></div>
-        <div><dt><kbd>Left click</kbd></dt><dd>Shoot</dd></div>
-        <div><dt><kbd>Right click</kbd></dt><dd>Aim</dd></div>
-        <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></dt><dd>Pistol, shotgun, SMG, sniper</dd></div>
-        <div><dt><kbd>G</kbd></dt><dd>Grenade</dd></div>
-        <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
-        <div><dt><kbd>F</kbd></dt><dd>Flashlight</dd></div>
-        <div><dt><kbd>Tab</kbd></dt><dd>Scores (multiplayer)</dd></div>
-        <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
-      </dl>
-      <form class="settings" onsubmit="return false">
-        <label>Mouse sensitivity<input type="range" name="sens" min="0.2" max="3" step="0.05"></label>
-        <label>Effects volume<input type="range" name="volume" min="0" max="1" step="0.05"></label>
-      <label>Music volume<input type="range" name="music" min="0" max="1" step="0.05"></label>
-        <label>Graphics<select name="quality"><option value="high">High, with shadows</option><option value="low">Low, faster</option></select></label>
-      </form>
-    </div>
+    <nav>
+      <button type="button" class="item" id="play">Jogar sozinho</button>
+      <button type="button" class="item" id="multi">Jogar online</button>
+      <button type="button" class="item" data-go="options">Opções</button>
+      <button type="button" class="item" data-go="controls">Controles</button>
+      <button type="button" class="item" data-go="credits">Créditos</button>
+    </nav>
+    <span id="best"></span>
+  </section>
+
+  <section class="screen" id="options">
+    <h2>Opções</h2>
+    <form class="settings" onsubmit="return false">
+      <label>Volume dos efeitos<input type="range" name="volume" min="0" max="1" step="0.05"></label>
+      <label>Volume da música<input type="range" name="music" min="0" max="1" step="0.05"></label>
+      <fieldset class="levels">
+        <legend>Gráficos</legend>
+        <label><input type="radio" name="quality" value="verylow"><strong>Muito baixo</strong><span>O mais rápido: visual original, sem sombras nem filtros</span></label>
+        <label><input type="radio" name="quality" value="low"><strong>Baixo</strong><span>Sem sombras</span></label>
+        <label><input type="radio" name="quality" value="medium"><strong>Médio</strong><span>Sombras do sol, postes mais simples</span></label>
+        <label><input type="radio" name="quality" value="high"><strong>Alto</strong><span>Todas as luzes e sombras</span></label>
+      </fieldset>
+      <p id="gpu" hidden></p>
+      <label class="check"><input type="checkbox" name="blur">Desfoque de movimento</label>
+      <label class="check"><input type="checkbox" name="grain">Grão de cinema na imagem</label>
+      <label class="check"><input type="checkbox" name="fullscreen">Jogar em tela cheia</label>
+    </form>
+    <button type="button" class="item" data-go="menu">Voltar</button>
+  </section>
+
+  <section class="screen" id="controls">
+    <h2>Controles</h2>
+    <p class="thumb">O polegar esquerdo anda e o direito olha em volta. Deslize a partir do botão de tiro para mirar enquanto atira. Segure correr para ir em frente. Toque em correr ou mirar para deixar ligado. A escopeta dispara dois cartuchos pelo botão de mirar. O botão X liga ou desliga a rajada da pistola e lança uma granada com a submetralhadora.</p>
+    <dl class="keys">
+      <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Andar</dd></div>
+      <div><dt><kbd>Shift</kbd></dt><dd>Correr</dd></div>
+      <div><dt><kbd>Alt esquerdo</kbd> + direção</dt><dd>Rolar (gasta 40% da energia)</dd></div>
+      <div><dt><kbd>Espaço</kbd></dt><dd>Pular</dd></div>
+      <div><dt><kbd>E</kbd></dt><dd>Falar, abrir gavetas e armários, entregar e apertar botões na missão</dd></div>
+      <div><dt><kbd>V</kbd></dt><dd>Primeira / terceira pessoa</dd></div>
+      <div><dt><kbd>Botão esquerdo</kbd></dt><dd>Atirar ou golpear com a faca</dd></div>
+      <div><dt><kbd>Botão direito</kbd></dt><dd>Mirar com a pistola, o fuzil, a submetralhadora e a sniper. Escopeta: dois cartuchos de uma vez. Faca: estocada (gasta energia)</dd></div>
+      <div><dt><kbd>X</kbd></dt><dd>Pistola: liga ou desliga a rajada. Submetralhadora: lança uma granada</dd></div>
+      <div><dt><kbd>Roda do mouse</kbd></dt><dd>Escolher a arma; o botão esquerdo pega</dd></div>
+      <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd></dt><dd>Escolher faca, pistola, escopeta, submetralhadora, sniper, fuzil</dd></div>
+      <div><dt><kbd>G</kbd></dt><dd>Jogar granada</dd></div>
+      <div><dt><kbd>R</kbd></dt><dd>Recarregar</dd></div>
+      <div><dt><kbd>F</kbd></dt><dd>Lanterna (gasta a bateria)</dd></div>
+      <div><dt><kbd>Tab</kbd></dt><dd>Placar (jogo online)</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Pausar</dd></div>
+    </dl>
+    <form class="settings" onsubmit="return false">
+      <label><span>Sensibilidade <span class="mouse">do mouse</span><span class="thumb">do olhar</span></span><input type="range" name="sens" min="0.2" max="3" step="0.05"></label>
+      <label><span>Campo de visão <output name="degrees"></output></span><input type="range" name="fov" min="40" max="100" step="1"></label>
+    </form>
+    <button type="button" class="item" data-go="menu">Voltar</button>
+  </section>
+
+  <section class="screen" id="credits">
+    <h2>Créditos</h2>
+    <ul id="people"></ul>
+    <p id="creditsNote" role="status"></p>
+    <button type="button" class="item" data-go="menu">Voltar</button>
   </section>
 
   <section class="screen" id="lobby">
-    <h2>Multiplayer</h2>
-    <p>Up to 16 players against one horde. The waves run on the server, so nobody can pause or skip them.</p>
-    <label class="field">Nickname<input id="nick" type="text" autocomplete="nickname" spellcheck="false" placeholder="Required to play" required></label>
+    <h2>Jogo online</h2>
+    <p>Até 16 jogadores contra uma horda. As ondas rodam no servidor, então ninguém pode pausar nem pular.</p>
+    <label class="field">Apelido<input id="nick" type="text" autocomplete="nickname" spellcheck="false" placeholder="Obrigatório para jogar" required></label>
     <div class="cols">
       <div class="panel">
-        <h3>New room</h3>
-        <label class="check"><input id="listed" type="checkbox" checked>Show it in the list of open rooms</label>
-        <button id="create" class="primary">Create room</button>
+        <h3>Nova sala</h3>
+        <button id="create" class="primary">Criar sala</button>
       </div>
-      <form class="panel" id="joinForm">
-        <h3>Join with a code</h3>
-        <input id="code" type="text" autocomplete="off" spellcheck="false" aria-label="Room code" placeholder="ABCDE">
-        <button id="join" type="submit">Join room</button>
-      </form>
       <div class="panel wide">
-        <h3>Open rooms</h3>
+        <h3>Salas abertas</h3>
         <ul id="rooms"></ul>
-        <span id="noRooms">None yet. Create the first one.</span>
+        <span id="noRooms"></span>
       </div>
     </div>
+    <ol id="serverLog" role="log" aria-label="Início do servidor" hidden></ol>
     <p id="lobbyStatus" role="status"></p>
-    <div class="row"><button id="lobbyBack">Back</button></div>
+    <button type="button" class="item" id="lobbyBack">Voltar</button>
   </section>
 
   <section class="screen" id="paused">
-    <h2 class="solo">Paused</h2>
-    <h2 class="online">Room <span id="pauseCode"></span></h2>
-    <p class="online">The game goes on while this menu is open.</p>
-    <div class="row"><button id="resume" class="primary">Resume</button><button id="invite" class="online">Copy invite link</button><button id="quit"></button></div>
+    <h2 class="solo">Pausado</h2>
+    <h2 class="online">Sala <span id="pauseCode"></span></h2>
+    <p class="online">O jogo continua enquanto este menu está aberto.</p>
+    <div class="row"><button id="resume" class="primary">Continuar</button><button id="quit"></button></div>
     <form class="settings" onsubmit="return false">
-      <label>Mouse sensitivity<input type="range" name="sens" min="0.2" max="3" step="0.05"></label>
-      <label>Effects volume<input type="range" name="volume" min="0" max="1" step="0.05"></label>
-      <label>Music volume<input type="range" name="music" min="0" max="1" step="0.05"></label>
-      <label>Graphics<select name="quality"><option value="high">High, with shadows</option><option value="low">Low, faster</option></select></label>
+      <label><span>Sensibilidade <span class="mouse">do mouse</span><span class="thumb">do olhar</span></span><input type="range" name="sens" min="0.2" max="3" step="0.05"></label>
+      <label><span>Campo de visão <output name="degrees"></output></span><input type="range" name="fov" min="40" max="100" step="1"></label>
+      <label>Volume dos efeitos<input type="range" name="volume" min="0" max="1" step="0.05"></label>
+      <label>Volume da música<input type="range" name="music" min="0" max="1" step="0.05"></label>
+      <label>Gráficos<select name="quality"><option value="verylow">Muito baixo, o mais rápido</option><option value="low">Baixo</option><option value="medium">Médio</option><option value="high">Alto, o mais bonito</option></select></label>
+      <label class="check"><input type="checkbox" name="blur">Desfoque de movimento</label>
+      <label class="check"><input type="checkbox" name="grain">Grão de cinema na imagem</label>
+      <label class="check"><input type="checkbox" name="fullscreen">Jogar em tela cheia</label>
     </form>
   </section>
 
   <section class="screen" id="over">
-    <h2>The condo has fallen</h2>
+    <h2>O condomínio caiu</h2>
     <p id="overWave"></p>
     <dl id="overStats"></dl>
-    <div class="row"><button id="again" class="primary">Play again</button><button id="toMenu">Menu</button></div>
+    <div class="row"><button id="again" class="primary">Jogar de novo</button><button id="toMenu">Menu</button></div>
   </section>
+
+  <section id="turn" role="status"><strong>Vire o celular de lado</strong></section>
+
+  <div id="busy" role="status">Preparando os gráficos</div>
+
+  <div id="version"></div>
 
 </body>
 </html>
